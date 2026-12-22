@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 
+import { PaymentMode } from "../../enum";
 import { questionLanguage } from "../question";
 import { quotaLanguage } from "../quota";
 import { Nullable } from "../utils";
@@ -70,6 +71,9 @@ export const publicEventAttributes = Type.Object({
     description: "The size of the open quota, which will be filled with signups overflowing their dedicated quota.",
     minimum: 0,
   }),
+  hideQuotaSizes: Type.Boolean({
+    description: "Whether quota sizes should be hidden from users.",
+  }),
   // Not per language as it's used for filtering events.
   category: Type.String({
     description: "Category tag for the event. Can be used for filtering.",
@@ -83,6 +87,9 @@ export const publicEventAttributes = Type.Object({
   }),
   emailQuestion: Type.Boolean({
     description: "Whether signups should contain an email field. Also enables confirmation emails.",
+  }),
+  payments: Type.Enum(PaymentMode, {
+    description: "Payment mode for the event.",
   }),
   defaultLanguage: Type.String({
     maxLength: 8,
@@ -99,6 +106,14 @@ export const adminOnlyEventAttributes = Type.Object({
     description:
       "Whether the event is publicly visible on the front page of Ilmomasiina." +
       " Unlisted events are only accessible with a direct link",
+  }),
+});
+
+/** Event attributes that are only for admins, only in event details. */
+export const adminDetailsOnlyEventAttributes = Type.Object({
+  preferredFrontend: Type.String({
+    maxLength: 255,
+    description: "Preferred frontend instance for this event.",
   }),
 });
 

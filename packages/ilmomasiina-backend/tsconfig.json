@@ -1,12 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2019",
-    "lib": [
-      "ES2019",
-      "dom",
-      "dom.iterable",
-      "esnext"
-    ],
+    "lib": ["ES2019", "dom", "dom.iterable", "esnext"],
     "allowJs": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
@@ -18,6 +13,7 @@
     "moduleResolution": "node",
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "jsx": "react-jsx",
     "incremental": true,
     "rootDirs": ["src", "test", "."],
     "outDir": "dist",
@@ -28,16 +24,7 @@
       "@tietokilta/ilmomasiina-models/dist/*": ["../ilmomasiina-models/src/*"]
     }
   },
-  "exclude": [
-    "node_modules",
-    "dist"
-  ],
-  "include": [
-    "src/**/*",
-    "test/**/*",
-    "vitest.config.mts"
-  ],
-  "references": [
-    { "path": "../ilmomasiina-models/tsconfig.cjs.json" }
-  ]
+  "exclude": ["node_modules", "dist"],
+  "include": ["src/**/*", "test/**/*", "vitest.config.mts"],
+  "references": [{ "path": "../ilmomasiina-models/tsconfig.cjs.json" }]
 }

@@ -1,13 +1,14 @@
 import React, { ChangeEvent, Fragment, useCallback, useMemo, useState } from "react";
 
-import { Button, Form } from "react-bootstrap";
+import { Badge, Button, Form } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
 
 import { stringifyAnswer } from "@tietokilta/ilmomasiina-client/dist/utils/signupUtils";
-import { AdminEventResponse, SignupStatus } from "@tietokilta/ilmomasiina-models";
+import { AdminEventResponse, PaymentMode, SignupPaymentStatus, SignupStatus } from "@tietokilta/ilmomasiina-models";
 import type { AdminSignupWithQuota } from "../../../modules/editor/types";
 import useStore from "../../../modules/store";
 import { useActionDateTimeFormatter } from "../../../utils/dateFormat";
+import { usePriceFormatter } from "../../../utils/priceFormat";
 import useEvent from "../../../utils/useEvent";
 import CSVLink, { CSVOptions } from "./CSVLink";
 import {
@@ -18,6 +19,12 @@ import {
 } from "./formatSignups";
 
 import "../Editor.scss";
+
+const paymentStatusVariant: Record<SignupPaymentStatus, string> = {
+  [SignupPaymentStatus.PENDING]: "warning",
+  [SignupPaymentStatus.PAID]: "success",
+  [SignupPaymentStatus.REFUNDED]: "secondary",
+};
 
 type SignupProps = {
   position: number;
@@ -50,12 +57,39 @@ const SignupRow = ({ position, signup, showQuota }: SignupProps) => {
       ? t(`editor.signups.column.status.${signup.status}`)
       : null;
 
+  const formatPrice = usePriceFormatter(signup.currency ?? CURRENCY);
+  const isDeleted = Boolean(signup.deletedAt);
+
+  let rowClassName = "";
+  if (signup.emailError) {
+    rowClassName = "table-danger";
+  } else if (!signup.confirmed) {
+    rowClassName = "ilmo--unconfirmed";
+  } else if (isDeleted) {
+    rowClassName = "ilmo--deleted";
+  }
   return (
-    <tr className={!signup.confirmed ? "ilmo--unconfirmed" : ""}>
+    <tr className={rowClassName}>
       <td key="position">{`${position}.`}</td>
       {signup.confirmed && event.nameQuestion && <td key="firstName">{signup.firstName}</td>}
       {signup.confirmed && event.nameQuestion && <td key="lastName">{signup.lastName}</td>}
-      {signup.confirmed && event.emailQuestion && <td key="email">{signup.email}</td>}
+      {signup.confirmed && event.emailQuestion && (
+        <td key="email">
+          <div>{signup.email}</div>
+          {signup.emailError && (
+            <div
+              className="text-danger small mt-1 font-weight-bold"
+              title={t("editor.signups.emailError.tooltip", { error: signup.emailError })}
+            >
+              <span
+                className="event-editor--tab-error me-1"
+                style={{ display: "inline-block", verticalAlign: "-2px" }}
+              />
+              {t("editor.signups.emailError.label")}: {signup.emailError}
+            </div>
+          )}
+        </td>
+      )}
       {!signup.confirmed && nameEmailCols && (
         <td colSpan={nameEmailCols} className="fst-italic">
           {t("editor.signups.unconfirmed")}
@@ -68,13 +102,31 @@ const SignupRow = ({ position, signup, showQuota }: SignupProps) => {
         <td key={question.id}>{stringifyAnswer(answersMap[question.id])}</td>
       ))}
       <td key="timestamp">{actionDateFormat.format(new Date(signup.createdAt))}</td>
+      {event.payments !== PaymentMode.DISABLED && (
+        <td key="price">{signup.price != null && formatPrice(signup.price)}</td>
+      )}
+      {event.payments !== PaymentMode.DISABLED && (
+        <td key="paymentStatus">
+          {signup.paymentStatus && (
+            <Badge bg={paymentStatusVariant[signup.paymentStatus]}>
+              {t(`editor.signups.column.paymentStatus.${signup.paymentStatus}`)}
+            </Badge>
+          )}
+        </td>
+      )}
       <td key="actions">
-        <Button type="button" variant="primary" size="sm" onClick={onEdit}>
-          {t("editor.signups.action.edit")}
-        </Button>
-        <Button type="button" variant="danger" size="sm" onClick={onDelete} className="ms-1">
-          {t("editor.signups.action.delete")}
-        </Button>
+        {!isDeleted ? (
+          <>
+            <Button type="button" variant="primary" size="sm" onClick={onEdit}>
+              {t("editor.signups.action.edit")}
+            </Button>
+            <Button type="button" variant="danger" size="sm" onClick={onDelete} className="ms-1">
+              {t("editor.signups.action.delete")}
+            </Button>
+          </>
+        ) : (
+          <span>{t("editor.signups.deleted")}</span>
+        )}
       </td>
     </tr>
   );
@@ -92,27 +144,41 @@ const SignupTable = ({ event, signups, showQuota }: TableProps) => {
   if (!signups.length) return <p>{t("editor.signups.emptyQuota")}</p>;
 
   return (
-    <table className="event-editor--signup-table table table-condensed table-responsive">
-      <thead>
-        <tr className="active">
-          <th key="position">#</th>
-          {event.nameQuestion && <th key="firstName">{t("editor.signups.column.firstName")}</th>}
-          {event.nameQuestion && <th key="lastName">{t("editor.signups.column.lastName")}</th>}
-          {event.emailQuestion && <th key="email">{t("editor.signups.column.email")}</th>}
-          {showQuota && <th key="quota">{t("editor.signups.column.quota")}</th>}
-          {event.questions.map((q) => (
-            <th key={q.id}>{q.question}</th>
+    <div className="event-editor--signup-table-wrapper table-responsive">
+      <table className="event-editor--signup-table table table-condensed">
+        <thead>
+          <tr className="active">
+            <th key="position">#</th>
+            {event.nameQuestion && <th key="firstName">{t("editor.signups.column.firstName")}</th>}
+            {event.nameQuestion && <th key="lastName">{t("editor.signups.column.lastName")}</th>}
+            {event.emailQuestion && <th key="email">{t("editor.signups.column.email")}</th>}
+            {showQuota && <th key="quota">{t("editor.signups.column.quota")}</th>}
+            {event.questions.map((q) => (
+              <th key={q.id}>{q.question}</th>
+            ))}
+            <th key="timestamp" className="text-nowrap">
+              {t("editor.signups.column.time")}
+            </th>
+            {event.payments !== PaymentMode.DISABLED && (
+              <th key="price" className="text-nowrap">
+                {t("editor.signups.column.price")}
+              </th>
+            )}
+            {event.payments !== PaymentMode.DISABLED && (
+              <th key="paymentStatus" className="text-nowrap">
+                {t("editor.signups.column.paymentStatus")}
+              </th>
+            )}
+            <th key="actions" className="text-nowrap" aria-label={t("editor.signups.column.actions")} />
+          </tr>
+        </thead>
+        <tbody>
+          {signups.map((signup, index) => (
+            <SignupRow key={signup.id} position={index + 1} signup={signup} showQuota={showQuota} />
           ))}
-          <th key="timestamp">{t("editor.signups.column.time")}</th>
-          <th key="actions" aria-label={t("editor.signups.column.actions")} />
-        </tr>
-      </thead>
-      <tbody>
-        {signups.map((signup, index) => (
-          <SignupRow key={signup.id} position={index + 1} signup={signup} showQuota={showQuota} />
-        ))}
-      </tbody>
-    </table>
+        </tbody>
+      </table>
+    </div>
   );
 };
 
@@ -124,6 +190,8 @@ const SignupsTab = () => {
   const signups = useMemo(() => event && getSignupsForAdminList(event), [event]);
   const signupsByQuota = useMemo(() => event && getSignupsByQuotaForAdminList(event), [event]);
   const csvSignups = useConvertSignupsToCSV(event, signups);
+
+  const emailErrorCount = useMemo(() => signups?.filter((s) => Boolean(s.emailError)).length ?? 0, [signups]);
 
   const [grouped, setGrouped] = useState(false);
   const onGroupedChange = useCallback(
@@ -146,6 +214,12 @@ const SignupsTab = () => {
 
   return (
     <div>
+      {emailErrorCount > 0 && (
+        <div className="alert alert-danger mb-3" role="alert">
+          <span className="event-editor--tab-error me-2" style={{ display: "inline-block", verticalAlign: "-2px" }} />
+          {t("editor.signups.emailErrorsAlert", { count: emailErrorCount })}
+        </div>
+      )}
       <nav className="mb-3 ilmo--title-nav">
         <Form.Check
           id="groupByQuota"

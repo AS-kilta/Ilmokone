@@ -1,12 +1,9 @@
 import debug from "debug";
-import moment from "moment-timezone";
 import { Transaction, WhereOptions } from "sequelize";
 
 import { AuditEvent, SignupStatus } from "@tietokilta/ilmomasiina-models";
 import { internalAuditLogger } from "../../auditlog";
-import config from "../../config";
-import i18n from "../../i18n";
-import EmailService, { MailEvent } from "../../mail";
+import { sendPromotedFromQueueMail } from "../../mail/signups";
 import { getSequelize } from "../../models";
 import { Event } from "../../models/event";
 import { Quota } from "../../models/quota";
@@ -15,43 +12,22 @@ import { WouldMoveSignupsToQueue } from "../admin/events/errors";
 
 const perfLog = debug("app:perf:signups");
 
-async function sendPromotedFromQueueMail(signup: Signup, eventId: Event["id"]) {
-  if (signup.email === null) return;
-
-  // Re-fetch event for all attributes
-  const event = await Event.findByPk(eventId);
-  if (event === null) throw new Error("event missing when sending queue email");
-
-  const lng = signup.language ?? undefined;
-  const locale = (lng && event.languages?.[lng]) || null;
-  const dateFormat = i18n.t("dateFormat.general", { lng });
-
-  const localizedEvent = {
-    ...event.get({ plain: true }),
-    title: locale?.title || event.title,
-    location: locale?.location ?? event.location,
-    verificationEmail: locale?.verificationEmail ?? event.verificationEmail,
-  };
-
-  const params = {
-    event: localizedEvent as MailEvent,
-    date: event.date && moment(event.date).tz(config.timezone).format(dateFormat),
-  };
-  await EmailService.sendPromotedFromQueueMail(signup.email, signup.language, params);
-}
-
 /** Internal, non-batched version. See below for explanation of what this does. */
 async function refreshSignupPositionsInternal(
-  eventRef: Event,
+  eventRef: Pick<Event, "id">,
   transaction: Transaction | undefined,
   moveSignupsToQueue: boolean,
   queuedCount: number,
+  promotedQueue?: Signup[],
 ): Promise<Signup[]> {
   // Wrap in transaction if not given
   if (!transaction) {
-    return getSequelize().transaction(async (trans) =>
-      refreshSignupPositionsInternal(eventRef, trans, moveSignupsToQueue, queuedCount),
+    const toPromote: Signup[] = [];
+    const signups = await getSequelize().transaction(async (trans) =>
+      refreshSignupPositionsInternal(eventRef, trans, moveSignupsToQueue, queuedCount, toPromote),
     );
+    await Promise.all(toPromote.map((signup) => sendPromotedFromQueueMail(signup)));
+    return signups;
   }
 
   const startTime = performance.now();
@@ -66,7 +42,6 @@ async function refreshSignupPositionsInternal(
     throw new Error("event missing from DB");
   }
   const signups = await Signup.scope("active").findAll({
-    attributes: ["id", "quotaId", "firstName", "lastName", "email", "status", "position", "language"],
     include: [
       {
         model: Quota,
@@ -117,33 +92,38 @@ async function refreshSignupPositionsInternal(
       }
     }
 
-    return { signup, status, position };
+    const oldStatus = signup.status;
+    return { signup, oldStatus, status, position };
   });
 
   if (movedToQueue > 0 && !moveSignupsToQueue) {
     throw new WouldMoveSignupsToQueue(movedToQueue);
   }
 
-  // If a signup was just promoted from the queue, send an email about it asynchronously.
+  // Store changes in database, if any.
   await Promise.all(
-    result.map(async ({ signup, status }) => {
-      if (signup.status === SignupStatus.IN_QUEUE && status !== SignupStatus.IN_QUEUE) {
-        sendPromotedFromQueueMail(signup, event.id);
+    result.map(async ({ signup, status, position }) => {
+      if (signup.status !== status || signup.position !== position) {
+        await signup.update({ status, position }, { transaction });
+      }
+    }),
+  );
+
+  // If a signup was just promoted from the queue, queue email and log audit event.
+  await Promise.all(
+    result.map(async ({ signup, oldStatus, status }) => {
+      if (oldStatus === SignupStatus.IN_QUEUE && status !== SignupStatus.IN_QUEUE) {
+        if (promotedQueue) {
+          promotedQueue.push(signup);
+        } else {
+          sendPromotedFromQueueMail(signup);
+        }
 
         await internalAuditLogger(AuditEvent.PROMOTE_SIGNUP, {
           signup,
           event,
           transaction,
         });
-      }
-    }),
-  );
-
-  // Store changes in database, if any.
-  await Promise.all(
-    result.map(async ({ signup, status, position }) => {
-      if (signup.status !== status || signup.position !== position) {
-        await signup.update({ status, position }, { transaction });
       }
     }),
   );
@@ -176,7 +156,7 @@ const refreshQueues = new Map<
  * performed only once for all calls performed during a previous operation.
  */
 export async function refreshSignupPositions(
-  eventRef: Event,
+  eventRef: Pick<Event, "id">,
   transaction?: Transaction,
   moveSignupsToQueue: boolean = true,
 ): Promise<Signup[]> {

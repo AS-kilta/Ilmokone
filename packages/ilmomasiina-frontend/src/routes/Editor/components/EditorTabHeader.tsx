@@ -5,6 +5,7 @@ import { useFormState } from "react-final-form";
 import { useTranslation } from "react-i18next";
 
 import { EditorEvent, EditorEventType } from "../../../modules/editor/types";
+import useStore from "../../../modules/store";
 import { useFieldValue } from "./hooks";
 
 export enum EditorTab {
@@ -37,6 +38,7 @@ const tabForField: Record<keyof EditorEvent, EditorTab | null> = {
   registrationEndDate: EditorTab.BASIC_DETAILS,
   useOpenQuota: EditorTab.QUOTAS,
   openQuotaSize: EditorTab.QUOTAS,
+  hideQuotaSizes: EditorTab.QUOTAS,
   category: EditorTab.BASIC_DETAILS,
   description: EditorTab.BASIC_DETAILS,
   price: EditorTab.BASIC_DETAILS,
@@ -54,9 +56,11 @@ const tabForField: Record<keyof EditorEvent, EditorTab | null> = {
   emailQuestion: EditorTab.QUESTIONS,
   draft: EditorTab.BASIC_DETAILS,
   listed: EditorTab.BASIC_DETAILS,
+  preferredFrontend: EditorTab.BASIC_DETAILS,
   verificationEmail: EditorTab.EMAILS,
   quotas: EditorTab.QUOTAS,
   questions: EditorTab.QUESTIONS,
+  payments: EditorTab.BASIC_DETAILS,
   languages: EditorTab.BASIC_DETAILS,
   defaultLanguage: EditorTab.BASIC_DETAILS,
   moveSignupsToQueue: null,
@@ -70,9 +74,16 @@ type TabProps = Props & {
 const Tab = ({ id, activeTab, setActiveTab }: TabProps) => {
   const { t } = useTranslation();
   const { errors } = useFormState({ subscription: { errors: true } });
+  const event = useStore((state) => state.editor.event);
+
+  const hasEmailErrors =
+    id === EditorTab.SIGNUPS &&
+    Boolean(event?.quotas?.some((quota) => quota.signups?.some((signup) => Boolean(signup.emailError))));
+
   const hasErrors =
-    errors != null &&
-    Object.entries(errors).some(([field, error]) => error && tabForField[field as keyof EditorEvent] === id);
+    (errors != null &&
+      Object.entries(errors).some(([field, error]) => error && tabForField[field as keyof EditorEvent] === id)) ||
+    hasEmailErrors;
 
   const onClick = useCallback(() => setActiveTab(id), [id, setActiveTab]);
 
