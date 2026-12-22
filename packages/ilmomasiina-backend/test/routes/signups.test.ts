@@ -112,20 +112,26 @@ describe("signup confirmation email", () => {
     emailSend.mockClear();
 
     await sendSignupConfirmationMail(datedSignup, "signup", false);
-    expect(emailSend).toHaveBeenNthCalledWith(1, datedSignup.email, expect.any(String), expect.any(String), [
-      {
-        filename: "invite.ics",
-        contentType: expect.stringContaining("text/calendar"),
-        content: expect.stringMatching(new RegExp(`BEGIN:VEVENT[\\s\\S]*UID:${datedEvent.id}@`)),
-      },
-    ]);
+    expect(emailSend).toHaveBeenNthCalledWith(
+      1,
+      datedSignup.email,
+      expect.any(String),
+      expect.any(String),
+      expect.arrayContaining([
+        {
+          filename: "invite.ics",
+          contentType: expect.stringContaining("text/calendar"),
+          content: expect.stringMatching(new RegExp(`BEGIN:VEVENT[\\s\\S]*UID:${datedEvent.id}@`)),
+        },
+      ]),
+    );
     await sendSignupConfirmationMail(undatedSignup, "signup", false);
     expect(emailSend).toHaveBeenNthCalledWith(
       2,
       undatedSignup.email,
       expect.any(String),
       expect.any(String),
-      undefined,
+      expect.not.arrayContaining([expect.objectContaining({ filename: "invite.ics" })]),
     );
     expect(emailSend).toHaveBeenCalledTimes(2);
   });

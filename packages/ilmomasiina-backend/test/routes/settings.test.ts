@@ -554,8 +554,8 @@ describe("settings in other features", () => {
       expect(response.statusCode).toBe(201);
     }
     expect(emailSend).toHaveBeenCalledTimes(2);
-    expect(emailSend.mock.calls[0][1]).toBe("Käyttäjätunnukset Ilmomasiinaan");
-    expect(emailSend.mock.calls[1][1]).toBe("User created for Ilmomasiina");
+    expect(emailSend.mock.calls[0][1]).toBe("Käyttäjätunnukset AS Ilmokoneeseen");
+    expect(emailSend.mock.calls[1][1]).toBe("User created for AS Ilmokone");
   });
 });
 
