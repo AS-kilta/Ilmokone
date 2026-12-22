@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 
 import { EditorEvent, EditorEventType } from "../../../modules/editor/types";
 import useStore from "../../../modules/store";
-import { useFieldValue } from "./hooks";
+import { useFieldValue } from "../../../utils/fieldHooks";
 
 export enum EditorTab {
   BASIC_DETAILS = "basic",
@@ -34,6 +34,7 @@ const tabForField: Record<keyof EditorEvent, EditorTab | null> = {
   eventType: EditorTab.BASIC_DETAILS,
   date: EditorTab.BASIC_DETAILS,
   endDate: EditorTab.BASIC_DETAILS,
+  wholeDayEvent: EditorTab.BASIC_DETAILS,
   registrationStartDate: EditorTab.BASIC_DETAILS,
   registrationEndDate: EditorTab.BASIC_DETAILS,
   useOpenQuota: EditorTab.QUOTAS,
@@ -78,7 +79,7 @@ const Tab = ({ id, activeTab, setActiveTab }: TabProps) => {
 
   const hasEmailErrors =
     id === EditorTab.SIGNUPS &&
-    Boolean(event?.quotas?.some((quota) => quota.signups?.some((signup) => Boolean(signup.emailError))));
+    Boolean(event?.quotas.some((quota) => quota.signups.some((signup) => Boolean(signup.emailError))));
 
   const hasErrors =
     (errors != null &&

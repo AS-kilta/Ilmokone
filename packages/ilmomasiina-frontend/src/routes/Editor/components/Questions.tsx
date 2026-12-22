@@ -5,16 +5,21 @@ import { Field, FieldRenderProps, useForm } from "react-final-form";
 import { useTranslation } from "react-i18next";
 
 import useShallowMemo from "@tietokilta/ilmomasiina-client/dist/utils/useShallowMemo";
-import { MAX_OPTIONS_PER_QUESTION, PaymentMode, QuestionLanguage, QuestionType } from "@tietokilta/ilmomasiina-models";
+import {
+  MAX_OPTIONS_PER_QUESTION,
+  OPTION_QUESTION_TYPES,
+  PaymentMode,
+  QuestionLanguage,
+  QuestionType,
+} from "@tietokilta/ilmomasiina-models";
 import FieldRow from "../../../components/FieldRow";
+import SelectBox from "../../../components/SelectBox";
 import { EditorQuestion } from "../../../modules/editor/types";
+import { useFieldValue } from "../../../utils/fieldHooks";
 import useEvent from "../../../utils/useEvent";
-import useEditorErrors from "./errors";
-import { useFieldValue } from "./hooks";
 import LocalizedField from "./LocalizedField";
 import LocalizedFieldRow from "./LocalizedFieldRow";
 import PriceField, { priceFieldConfig } from "./PriceField";
-import SelectBox from "./SelectBox";
 import Sortable from "./Sortable";
 import useFieldArrayMap from "./useFieldArrayMap";
 import useLocalizedFieldArrayMutators from "./useLocalizedFieldArrayMutators";
@@ -38,20 +43,13 @@ type OptionProps = {
 
 const OptionRow = ({ name, parent, index, remove, hasPrices }: OptionProps) => {
   const { t } = useTranslation();
-  const formatError = useEditorErrors();
   const hasPayments = useFieldValue<PaymentMode>("payments") !== PaymentMode.DISABLED;
 
   const removeThis = useEvent(() => remove(index));
 
   return (
     <>
-      <LocalizedFieldRow
-        name={name}
-        type="text"
-        label={t("editor.questions.questionOptions")}
-        required
-        formatError={formatError}
-      >
+      <LocalizedFieldRow name={name} type="text" label={t("editor.questions.questionOptions")} required>
         <InputGroup>
           <LocalizedField name={name} required maxLength={255} defaultAsPlaceholder />
           <Button variant="outline-danger" onClick={removeThis}>
@@ -66,7 +64,6 @@ const OptionRow = ({ name, parent, index, remove, hasPrices }: OptionProps) => {
           as={PriceField}
           config={priceFieldConfig}
           help={t("editor.questions.questionOptions.price.info")}
-          formatError={formatError}
         />
       )}
     </>
@@ -80,7 +77,6 @@ type QuestionProps = {
 
 const QuestionRow = ({ name, index }: QuestionProps) => {
   const { t } = useTranslation();
-  const formatError = useEditorErrors();
 
   const { remove } = useLocalizedFieldArrayMutators<EditorQuestion, QuestionLanguage>("questions");
   const removeThis = useEvent(() => remove(index));
@@ -111,7 +107,6 @@ const QuestionRow = ({ name, index }: QuestionProps) => {
           label={t("editor.questions.questionText")}
           required
           maxLength={255}
-          formatError={formatError}
         />
         <FieldRow
           name={`${name}.type`}
@@ -126,9 +121,8 @@ const QuestionRow = ({ name, index }: QuestionProps) => {
             [QuestionType.SELECT, t("editor.questions.questionType.select")],
             [QuestionType.CHECKBOX, t("editor.questions.questionType.checkbox")],
           ]}
-          formatError={formatError}
         />
-        {(type === QuestionType.SELECT || type === QuestionType.CHECKBOX) && (
+        {OPTION_QUESTION_TYPES.includes(type) && (
           <>
             {optionFields.map((optName, i) => (
               <OptionRow
@@ -140,7 +134,7 @@ const QuestionRow = ({ name, index }: QuestionProps) => {
                 hasPrices={hasPrices}
               />
             ))}
-            {optionFields.length! < MAX_OPTIONS_PER_QUESTION && (
+            {optionFields.length < MAX_OPTIONS_PER_QUESTION && (
               <Row>
                 <Col sm="3" />
                 <Col sm="9">
@@ -172,7 +166,7 @@ const QuestionRow = ({ name, index }: QuestionProps) => {
         >
           {renderCheck}
         </Field>
-        {(type === QuestionType.SELECT || type === QuestionType.CHECKBOX) && (
+        {OPTION_QUESTION_TYPES.includes(type) && (
           <Field
             name={`${name}.hasPrices`}
             type="checkbox"

@@ -1,4 +1,3 @@
-// eslint-disable-next-line import/no-extraneous-dependencies
 import virtuaaliviivakoodi from "virtuaaliviivakoodi";
 
 export default function paymentBarcode(
@@ -54,7 +53,7 @@ export default function paymentBarcode(
 
   try {
     return virtuaaliviivakoodi(options);
-  } catch (error) {
+  } catch {
     return null;
   }
 }

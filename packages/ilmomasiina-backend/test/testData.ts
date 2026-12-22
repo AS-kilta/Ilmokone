@@ -3,7 +3,8 @@ import { range } from "lodash";
 import moment from "moment";
 import { Optional, UniqueConstraintError } from "sequelize";
 
-import { PaymentMode, QuestionID, QuestionType } from "@tietokilta/ilmomasiina-models";
+import { OPTION_QUESTION_TYPES, PaymentMode, QuestionID, QuestionType } from "@tietokilta/ilmomasiina-models";
+import AdminPasswordAuth from "../src/authentication/adminPasswordAuth";
 import config from "../src/config";
 import { Answer, AnswerCreationAttributes } from "../src/models/answer";
 import { Event, EventAttributes } from "../src/models/event";
@@ -13,10 +14,18 @@ import { Signup, SignupAttributes, SignupCreationAttributes } from "../src/model
 import { User } from "../src/models/user";
 import { computePrice, getQuotaProducts, validateAnswersAndGetProducts } from "../src/routes/signups/updateSignup";
 
+/** Credentials of the admin user created for each test. Left in the test database after tests, usable for manual testing. */
+export const TEST_ADMIN_EMAIL = "admin@ilmomasiina.test";
+export const TEST_ADMIN_PASSWORD = "test-admin-password";
+
+// Hashing is slow, so only do it once per test file.
+let testAdminPasswordHash: string | undefined;
+
 export function testUser() {
+  testAdminPasswordHash ??= AdminPasswordAuth.createHash(TEST_ADMIN_PASSWORD);
   return User.create({
-    email: faker.internet.email(),
-    password: faker.internet.password(),
+    email: TEST_ADMIN_EMAIL,
+    password: testAdminPasswordHash,
   });
 }
 
@@ -124,7 +133,7 @@ export function testQuestionAttributes() {
     required: faker.datatype.boolean(),
     public: faker.datatype.boolean(),
   };
-  if (attribs.type === QuestionType.SELECT || attribs.type === QuestionType.CHECKBOX) {
+  if (OPTION_QUESTION_TYPES.includes(attribs.type)) {
     attribs.options = testQuestionOptions();
     attribs.prices = testQuestionPrices(attribs.options.length);
   }
@@ -267,7 +276,7 @@ export async function testSignups({
         answer: "",
       };
       // Generate answer value based on question type and other constraints
-      if (answers[question.id] !== undefined) {
+      if (question.id in answers) {
         answer.answer = answers[question.id];
       } else if (question.type === QuestionType.TEXT) {
         answer.answer =
@@ -289,13 +298,12 @@ export async function testSignups({
           faker.helpers.maybe(() => faker.helpers.arrayElement(question.options!), {
             probability: question.required ? 1 : 0.5,
           }) ?? "";
-      } else if (question.type === QuestionType.CHECKBOX) {
+      } else {
+        question.type satisfies QuestionType.CHECKBOX;
         answer.answer = faker.helpers.arrayElements(question.options!, {
           min: question.required ? 1 : 0,
           max: Infinity,
         });
-      } else {
-        question.type satisfies never;
       }
       return answer;
     });

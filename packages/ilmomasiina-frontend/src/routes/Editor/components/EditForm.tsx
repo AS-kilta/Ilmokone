@@ -10,7 +10,7 @@ import { toast } from "react-toastify";
 
 import { ApiError, errorDesc } from "@tietokilta/ilmomasiina-client";
 import type { TKey } from "../../../i18n";
-import { selectFormData, serverEventToEditor } from "../../../modules/editor/selectors";
+import { prepareEditorEvent, selectFormData, serverEventToEditor } from "../../../modules/editor/selectors";
 import type { EditorEvent } from "../../../modules/editor/types";
 import useStore from "../../../modules/store";
 import paths from "../../../paths";
@@ -90,15 +90,15 @@ const mutators = {
   // The default remove() mutator deletes the entire field if the array becomes empty.
   // This is written based on final-form-arrays's source code to undo that stupidity.
   // See https://github.com/final-form/final-form-arrays/blob/master/src/remove.js
-  remove: ([name, index], state, tools) => {
-    const returnValue = arrayMutators.remove([name, index], state, tools);
-    tools.changeValue(state, name, (value) => value ?? []);
+  remove: ([name, index]: [string, number], state, tools) => {
+    const returnValue = arrayMutators.remove([name, index], state, tools) as unknown;
+    tools.changeValue(state, name, (value: unknown) => value ?? []);
     return returnValue;
   },
 } satisfies typeof arrayMutators;
 
 function validate(event: EditorEvent) {
-  const result = editorSchema.safeParse(event);
+  const result = editorSchema.safeParse(prepareEditorEvent(event));
   return result.success ? undefined : convertZodError(result.error);
 }
 
@@ -113,7 +113,7 @@ const EditForm = () => {
       let saved;
       if (isNew) {
         saved = await publishNewEvent(data);
-        navigate(paths.adminEditEvent(saved.id));
+        void navigate(paths.adminEditEvent(saved.id));
         toast.success(t("editor.status.createSuccess"), { autoClose: 2000 });
       } else {
         saved = await publishEventUpdate(event!.id, data);

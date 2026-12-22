@@ -56,7 +56,8 @@ async function refreshSignupPositionsInternal(
       ["createdAt", "ASC"],
       ["id", "ASC"],
     ],
-    lock: Transaction.LOCK.UPDATE,
+    // Only lock signups. The event lock prevents concurrent refreshes, and locking quotas would block new signups.
+    lock: { level: Transaction.LOCK.UPDATE, of: Signup },
     transaction,
   });
 
@@ -100,38 +101,36 @@ async function refreshSignupPositionsInternal(
     throw new WouldMoveSignupsToQueue(movedToQueue);
   }
 
+  // If a signup was just promoted from the queue, log audit event and send email.
+  const promoted = result.filter(
+    ({ oldStatus, status }) => oldStatus === SignupStatus.IN_QUEUE && status !== SignupStatus.IN_QUEUE,
+  );
+  await internalAuditLogger(
+    AuditEvent.PROMOTE_SIGNUP,
+    promoted.map(({ signup }) => ({ signup, event })),
+    transaction,
+  );
+
   // Store changes in database, if any.
-  await Promise.all(
-    result.map(async ({ signup, status, position }) => {
-      if (signup.status !== status || signup.position !== position) {
-        await signup.update({ status, position }, { transaction });
-      }
-    }),
-  );
-
-  // If a signup was just promoted from the queue, queue email and log audit event.
-  await Promise.all(
-    result.map(async ({ signup, oldStatus, status }) => {
-      if (oldStatus === SignupStatus.IN_QUEUE && status !== SignupStatus.IN_QUEUE) {
-        if (promotedQueue) {
-          promotedQueue.push(signup);
-        } else {
-          sendPromotedFromQueueMail(signup);
-        }
-
-        await internalAuditLogger(AuditEvent.PROMOTE_SIGNUP, {
-          signup,
-          event,
-          transaction,
-        });
-      }
-    }),
-  );
+  for (const { signup, status, position } of result) {
+    if (signup.status !== status || signup.position !== position) {
+      // pg doesn't support multiple update()s in flight for one transaction, sequelize doesn't support bulk updates
+      // eslint-disable-next-line no-await-in-loop
+      await signup.update({ status, position }, { transaction });
+    }
+  }
 
   const duration = performance.now() - startTime;
   perfLog(
     `Computed ${result.length} signup positions in ${event.id} in ${duration.toFixed(2)}ms (batch of ${queuedCount})`,
   );
+
+  if (promotedQueue) {
+    promotedQueue.push(...promoted.map(({ signup }) => signup));
+  } else {
+    // TODO: We'd like to send email only once the transaction is closed.
+    await Promise.all(promoted.map(({ signup }) => sendPromotedFromQueueMail(signup)));
+  }
 
   return result.map(({ signup }) => signup);
 }
@@ -158,7 +157,7 @@ const refreshQueues = new Map<
 export async function refreshSignupPositions(
   eventRef: Pick<Event, "id">,
   transaction?: Transaction,
-  moveSignupsToQueue: boolean = true,
+  moveSignupsToQueue = true,
 ): Promise<Signup[]> {
   // If a transaction is passed, we need to do the refresh within that transaction.
   // It may need to wait for other transactions, but let's handle that on the DB level.
@@ -186,14 +185,14 @@ export async function refreshSignupPositions(
         // ignore errors, we always want to run after the ongoing refresh finishes
       })
       .then(async () => {
-        const count = queue!.queuedCount!;
-        queue!.ongoing = queue!.queued;
-        queue!.queued = undefined;
-        queue!.queuedCount = 0;
+        const count = queue.queuedCount!;
+        queue.ongoing = queue.queued;
+        queue.queued = undefined;
+        queue.queuedCount = 0;
         try {
           return await refreshSignupPositionsInternal(eventRef, transaction, moveSignupsToQueue, count);
         } finally {
-          if (queue!.ongoing === queued) queue!.ongoing = undefined;
+          if (queue.ongoing === queued) queue.ongoing = undefined;
         }
       });
     queue.queued = queued;

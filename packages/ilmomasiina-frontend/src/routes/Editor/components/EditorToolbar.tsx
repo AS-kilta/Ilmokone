@@ -3,7 +3,7 @@ import React, { BaseSyntheticEvent } from "react";
 import { Button, ButtonGroup, Spinner } from "react-bootstrap";
 import { useFormState } from "react-final-form";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
 import useStore from "../../../modules/store";
 import paths from "../../../paths";
@@ -55,7 +55,7 @@ const EditorToolbar = ({ onSave, onSaveToggleDraft }: Props) => {
               {isDraft ? t("editor.action.publish") : t("editor.action.convertToDraft")}
             </Button>
           )}
-          <Button type="button" disabled={isSubmitting} variant="secondary" formNoValidate onClick={onSave}>
+          <Button type="button" disabled={isSubmitting} variant="primary" formNoValidate onClick={onSave}>
             {isNew ? t("editor.action.saveDraft") : t("editor.action.saveChanges")}
           </Button>
         </ButtonGroup>

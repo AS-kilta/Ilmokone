@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import useStore from "../../../modules/store";
-import { useFieldValue } from "./hooks";
+import { useFieldValue } from "../../../utils/fieldHooks";
 
 export type FieldLocalizationOptions = {
   /** If true, show the unlocalized value as placeholder. */
@@ -39,14 +39,14 @@ export default function useLocalizedFieldProps({
   required,
   defaultAsPlaceholder,
 }: LocalizedFieldOptions): LocalizedProps {
-  const defaultLangValue = useFieldValue<string>(baseName);
+  const defaultLangValue = useFieldValue<string | null>(baseName);
   const { t } = useTranslation();
 
   const { isDefaultLanguage, name } = useLocalizedFieldInfo(baseName);
 
   const placeholder =
     !isDefaultLanguage && defaultAsPlaceholder
-      ? { placeholder: `${t("editor.inheritedFromDefaultLanguage")}${defaultLangValue}` }
+      ? { placeholder: `${t("editor.inheritedFromDefaultLanguage")}${defaultLangValue ?? ""}` }
       : {};
 
   return {

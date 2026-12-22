@@ -2,11 +2,10 @@ import React, { lazy, Suspense } from "react";
 
 import { Button, Container, Navbar } from "react-bootstrap";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
-import logo from "../../assets/logo.svg";
-import branding from "../../branding";
 import i18n from "../../i18n";
+import { useBranding, useLogoUrl } from "../../modules/settings";
 import paths from "../../paths";
 
 import "./Header.scss";
@@ -19,14 +18,16 @@ const Header = () => {
     i18n: { language },
     t,
   } = useTranslation();
+  const { headerTitle, headerTitleShort } = useBranding();
+  const logo = useLogoUrl();
 
   return (
     <Navbar>
       <Container className="gap-sm-2">
         <Link to={paths.eventsList} className="navbar-brand">
-          <img className="navbar-logo" src={logo} alt="Logo" />
-          <span className="d-none d-sm-inline larger-text">{branding.headerTitle}</span>
-          <span className="d-sm-none larger-text">{branding.headerTitleShort}</span>
+          {logo && <img className="navbar-logo" src={logo} alt="Logo" />}
+          <span className="d-none d-sm-inline larger-text">{headerTitle}</span>
+          <span className="d-sm-none larger-text">{headerTitleShort || headerTitle}</span>
         </Link>
         {language !== "fi" && (
           <Button onClick={() => i18n.changeLanguage("fi")}>{t("header.switchLanguage", { lng: "fi" })}</Button>

@@ -14,7 +14,7 @@ import type {
   SignupUpdateResponse,
   SignupValidationErrors,
 } from "@tietokilta/ilmomasiina-models";
-import { AuditEvent, QuestionType, SignupFieldError } from "@tietokilta/ilmomasiina-models";
+import { AuditEvent, OPTION_QUESTION_TYPES, QuestionType, SignupFieldError } from "@tietokilta/ilmomasiina-models";
 import config from "../../config";
 import { sendSignupConfirmationMail } from "../../mail/signups";
 import { getSequelize } from "../../models";
@@ -122,7 +122,7 @@ export function validateAnswersAndGetProducts(
 
     const validOptions = new Map<string, number>();
 
-    if ((question.type === QuestionType.CHECKBOX || question.type === QuestionType.SELECT) && question.options) {
+    if (OPTION_QUESTION_TYPES.includes(question.type) && question.options) {
       // First, collect valid options and their prices from the default language
       question.options.forEach((opt, i) => {
         if (validOptions.has(opt)) {
@@ -137,8 +137,9 @@ export function validateAnswersAndGetProducts(
       for (const lang of Object.values(event.languages)) {
         const localized = lang.questions[index];
 
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- indexing may fail
         if (localized && localized.options) {
-          // eslint-disable-next-line @typescript-eslint/no-loop-func -- false positive on `error`
+          // eslint-disable-next-line @typescript-eslint/no-loop-func -- func is only used immediately in forEach
           localized.options.forEach((opt, i) => {
             // Only include non-empty options, since empty ones use the default language
             if (!opt) return;
@@ -199,7 +200,7 @@ export function validateAnswersAndGetProducts(
     } else {
       // Forcibly convert to string in admin mode
       if (admin) {
-        answer = Array.isArray(answer) ? answer.join(", ") : String(answer);
+        answer = Array.isArray(answer) ? answer.join(", ") : answer;
       }
       // Don't allow arrays for non-checkbox questions
       if (typeof answer !== "string") {
@@ -273,20 +274,21 @@ async function getSignupAndEventForUpdate(id: SignupID, transaction: Transaction
     throw new NoSuchSignup("Signup expired or already deleted");
   }
 
-  signup.quota = await signup.getQuota({
-    include: [
-      {
-        model: Event,
-        include: [
-          {
-            model: Question,
-          },
-        ],
-      },
-    ],
-    order: [[Event, Question, "order", "ASC"]],
-    transaction,
-  });
+  signup.quota =
+    (await signup.getQuota({
+      include: [
+        {
+          model: Event,
+          include: [
+            {
+              model: Question,
+            },
+          ],
+        },
+      ],
+      order: [[Event, Question, "order", "ASC"]],
+      transaction,
+    })) ?? undefined;
   if (!signup.quota || !signup.quota.event) {
     // Quota or event soft deleted
     throw new NoSuchSignup("Signup expired or already deleted");
@@ -379,7 +381,7 @@ export async function updateSignupAsUser(
     const wasConfirmed = signup.confirmed;
 
     await updateExistingSignup(signup, event, request.body, transaction, false);
-    await request.logEvent(AuditEvent.EDIT_SIGNUP, { signup, event, transaction });
+    await request.logEvent(AuditEvent.EDIT_SIGNUP, { signup, event }, transaction);
 
     return {
       updatedSignup: signup,
@@ -414,7 +416,7 @@ export async function updateSignupAsAdmin(
   const updatedSignup = await getSequelize().transaction(async (transaction) => {
     const { signup, event } = await getSignupAndEventForUpdate(request.params.id, transaction);
     await updateExistingSignup(signup, event, request.body, transaction, true);
-    await request.logEvent(AuditEvent.EDIT_SIGNUP, { signup, event, transaction });
+    await request.logEvent(AuditEvent.EDIT_SIGNUP, { signup, event }, transaction);
     return signup;
   });
 
@@ -455,13 +457,13 @@ export async function createSignupAsAdmin(
     // Set the quota, which create() doesn't do.
     signup.quota = quota;
     await updateExistingSignup(signup, quota.event, request.body, transaction, true);
-    await request.logEvent(AuditEvent.CREATE_SIGNUP, { signup, event: quota.event, transaction });
+    await request.logEvent(AuditEvent.CREATE_SIGNUP, { signup, event: quota.event }, transaction);
     return signup;
   });
 
   // Refresh signup positions. Ignore errors, but wait for this to complete, so that the user
   // gets a status on their signup before it being returned.
-  await refreshSignupPositions(updatedSignup.quota!.event!).catch((error) => console.error(error));
+  await refreshSignupPositions(updatedSignup.quota!.event!).catch((error: unknown) => console.error(error));
 
   // Fetch updated payment data for response. (Should always be empty, but for consistency.)
   updatedSignup.payments = await updatedSignup.getPayments();

@@ -13,8 +13,9 @@ import {
   SingleEventState,
 } from "@tietokilta/ilmomasiina-client";
 import type { EditorEvent } from "../../../modules/editor/types";
+import { useCurrency } from "../../../modules/settings";
 import useStore from "../../../modules/store";
-import EditSignupForm from "../../EditSignup/components/EditForm";
+import EditForm from "../../EditSignup/components/EditForm";
 import EventDescription from "../../SingleEvent/components/EventDescription";
 import QuotaStatus from "../../SingleEvent/components/QuotaStatus";
 import SignupCountdown from "../../SingleEvent/components/SignupCountdown";
@@ -22,14 +23,17 @@ import SignupList from "../../SingleEvent/components/SignupList";
 import LanguageSelect from "./LanguageSelect";
 import { editorEventToUserEvent, previewDummySignup } from "./userComponentInterop";
 
+// The previewed components' styles are normally imported by their routes, which may not have been loaded yet.
 import "../../EditSignup/EditSignup.scss";
 import "../../SingleEvent/SingleEvent.scss";
 
 const PreviewTab = () => {
   const { values } = useFormState<EditorEvent>();
   const [previewingForm, setPreviewingForm] = useState(false);
+  const [now] = useState(() => Date.now()); // eslint-disable-line react/hook-use-state
   const { i18n, t } = useTranslation();
   const selectedLanguage = useStore((state) => state.editor.selectedLanguage);
+  const currency = useCurrency();
 
   const previewI18n = useMemo(() => i18n.cloneInstance({ lng: selectedLanguage }), [i18n, selectedLanguage]);
 
@@ -37,7 +41,7 @@ const PreviewTab = () => {
   const [singleEventCtx, editSignupCtx] = useMemo((): [SingleEventState, EditSignupState] => {
     const convertedEvent = editorEventToUserEvent(values);
     const localizedEvent = getLocalizedEvent(convertedEvent, selectedLanguage);
-    const signup = previewDummySignup(convertedEvent);
+    const signup = previewDummySignup(convertedEvent, currency);
     const signupsByQuota = getSignupsByQuota(localizedEvent);
     return [
       {
@@ -45,6 +49,10 @@ const PreviewTab = () => {
         event: convertedEvent,
         localizedEvent,
         signupsByQuota,
+        registrationOpens:
+          values.registrationStartDate instanceof Date
+            ? values.registrationStartDate.getTime()
+            : now - 30 * 60 * 60 * 1000,
         preview: { setPreviewingForm },
       },
       {
@@ -56,16 +64,18 @@ const PreviewTab = () => {
         signup,
         localizedSignup: signup, // No need for quota name localization
         editingClosedOnLoad: false,
-        confirmableUntil: Date.now() + 30 * 60 * 60 * 1000,
-        editableUntil: Date.now() + 30 * 60 * 60 * 1000,
+        confirmableUntil: now + 30 * 60 * 60 * 1000,
+        editableUntil: now + 30 * 60 * 60 * 1000,
         showPayment: false,
         canEdit: true,
         canEditNameAndEmail: true,
         canEditPaidQuestions: true,
+        canPayOnline: false,
+        isInQuota: true,
         preview: { setPreviewingForm },
       },
     ];
-  }, [values, selectedLanguage]);
+  }, [values, selectedLanguage, now, currency]);
 
   return (
     <>
@@ -73,7 +83,7 @@ const PreviewTab = () => {
       <I18nextProvider i18n={previewI18n}>
         {previewingForm ? (
           <EditSignupContextProvider value={editSignupCtx}>
-            <EditSignupForm />
+            <EditForm />
           </EditSignupContextProvider>
         ) : (
           <SingleEventContextProvider value={singleEventCtx}>

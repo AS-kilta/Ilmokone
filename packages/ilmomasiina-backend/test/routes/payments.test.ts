@@ -1,8 +1,9 @@
+import { maxBy } from "lodash";
 import moment from "moment";
 import { Op } from "sequelize";
 import Stripe from "stripe";
 import { testEvent, testSignups } from "test/testData";
-import { afterEach, beforeAll, beforeEach, describe, expect, Mock, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, Mock, test, vi } from "vitest";
 
 import {
   AuditEvent,
@@ -21,7 +22,6 @@ import { Question } from "../../src/models/question";
 import { Signup } from "../../src/models/signup";
 import { checkoutSessionStatusUpdated, expirePaymentForSignupUpdate, getStripe } from "../../src/routes/payment/stripe";
 import { refreshSignupPositions } from "../../src/routes/signups/computeSignupPosition";
-import { deferred } from "../deferred";
 import * as api from "./api";
 
 // Mock Stripe API methods
@@ -56,28 +56,18 @@ async function mockCheckoutSessionStatusUpdated(
   return auditLog;
 }
 
-beforeAll(async () => {
-  // Import the actual payment module to get access to the Stripe client
+beforeEach(() => {
   const stripe = getStripe();
 
-  // Mock the Stripe API methods
-  mockStripeCheckoutSessionCreate = vi.spyOn(stripe.checkout.sessions, "create");
-  mockStripeCheckoutSessionExpire = vi.spyOn(stripe.checkout.sessions, "expire");
-  mockStripeCheckoutSessionRetrieve = vi.spyOn(stripe.checkout.sessions, "retrieve");
-  mockStripeWebhookConstructEvent = vi.spyOn(stripe.webhooks, "constructEvent");
-});
+  // Default mock implementation for creating checkout sessions
+  mockStripeCheckoutSessionCreate = vi
+    .spyOn(stripe.checkout.sessions, "create")
+    .mockImplementation(async () => createMockCheckoutSession());
 
-beforeEach(() => {
-  if (mockStripeCheckoutSessionCreate) {
-    mockStripeCheckoutSessionCreate.mockClear();
-    mockStripeCheckoutSessionExpire.mockClear();
-    mockStripeCheckoutSessionRetrieve.mockClear();
-    mockStripeWebhookConstructEvent.mockClear();
-
-    // Default mock implementation for creating checkout sessions
-    mockStripeCheckoutSessionCreate.mockImplementation(async () => createMockCheckoutSession());
-    // Default mock implementation for expiring checkout sessions
-    mockStripeCheckoutSessionExpire.mockImplementation(async (sessionId) => {
+  // Default mock implementation for expiring checkout sessions
+  mockStripeCheckoutSessionExpire = vi
+    .spyOn(stripe.checkout.sessions, "expire")
+    .mockImplementation(async (sessionId) => {
       const session = mockCheckoutSessions.get(sessionId);
       if (!session) {
         throw new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error" });
@@ -89,8 +79,10 @@ beforeEach(() => {
       return session as Stripe.Response<Stripe.Checkout.Session>;
     });
 
-    // Default mock implementation for retrieving checkout sessions
-    mockStripeCheckoutSessionRetrieve.mockImplementation(async (sessionId) => {
+  // Default mock implementation for retrieving checkout sessions
+  mockStripeCheckoutSessionRetrieve = vi
+    .spyOn(stripe.checkout.sessions, "retrieve")
+    .mockImplementation(async (sessionId) => {
       const session = mockCheckoutSessions.get(sessionId);
       if (!session) {
         throw new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error" });
@@ -98,9 +90,10 @@ beforeEach(() => {
       return session as Stripe.Response<Stripe.Checkout.Session>;
     });
 
-    // Default mock implementation for webhook event construction: always pass
-    mockStripeWebhookConstructEvent.mockImplementation((body) => JSON.parse(body as string) as Stripe.Event);
-  }
+  // Default mock implementation for webhook event construction: always pass
+  mockStripeWebhookConstructEvent = vi
+    .spyOn(stripe.webhooks, "constructEvent")
+    .mockImplementation((body) => JSON.parse(body as string) as Stripe.Event);
 });
 
 /** Creates a test event and signup for the most common payment test cases. */
@@ -170,10 +163,10 @@ describe("startPayment", () => {
         customer_email: signup.email!,
         success_url: expect.any(String),
         cancel_url: expect.any(String),
-        expires_at: moment(payment.expiresAt).unix(),
+        expires_at: moment(payment!.expiresAt).unix(),
         metadata: {
-          signupId: payment.signupId,
-          paymentId: String(payment.id),
+          signupId: payment!.signupId,
+          paymentId: String(payment!.id),
         },
       }),
     );
@@ -367,8 +360,8 @@ describe("startPayment", () => {
     );
 
     // Create two signups, first to fill the quota, then to place another in queue
-    await testSignups({ event, count: 1, confirmed: true });
-    const [queuedSignup] = await testSignups({ event, count: 1, confirmed: true });
+    const signups = await testSignups({ event, count: 2, confirmed: true });
+    const queuedSignup = maxBy(signups, "createdAt")!;
 
     // Refresh positions to assign statuses
     await refreshSignupPositions(event);
@@ -761,8 +754,8 @@ describe("payment and signup update locking", () => {
   test("signup update blocks ongoing payment creation by marking as CREATION_FAILED", async () => {
     const { event, signup } = await defaultTestEventAndSignup();
 
-    const stripeMockRequest = deferred<void>();
-    const stripeMockResponse = deferred<void>();
+    const stripeMockRequest = Promise.withResolvers<void>();
+    const stripeMockResponse = Promise.withResolvers<void>();
     mockStripeCheckoutSessionCreate.mockImplementationOnce(async () => {
       // Let the test proceed when called, then wait for signal to continue
       stripeMockRequest.resolve();
@@ -800,8 +793,8 @@ describe("payment and signup update locking", () => {
   test("signup deletion blocks ongoing payment creation by marking as CREATION_FAILED", async () => {
     const { signup } = await defaultTestEventAndSignup();
 
-    const stripeMockRequest = deferred<void>();
-    const stripeMockResponse = deferred<void>();
+    const stripeMockRequest = Promise.withResolvers<void>();
+    const stripeMockResponse = Promise.withResolvers<void>();
     mockStripeCheckoutSessionCreate.mockImplementationOnce(async () => {
       // Let the test proceed when called, then wait for signal to continue
       stripeMockRequest.resolve();
@@ -1425,6 +1418,7 @@ describe("checkoutSessionStatusUpdated", () => {
     expect(auditLog).toHaveBeenCalledExactlyOnceWith(
       AuditEvent.COMPLETE_PAYMENT,
       expect.objectContaining({ signupId: signup.id, extra: { webhook: false } }),
+      expect.anything(),
     );
   });
 
@@ -1440,6 +1434,7 @@ describe("checkoutSessionStatusUpdated", () => {
     expect(auditLog).toHaveBeenCalledExactlyOnceWith(
       AuditEvent.EXPIRE_PAYMENT,
       expect.objectContaining({ signupId: signup.id, extra: { webhook: false } }),
+      expect.anything(),
     );
   });
 
@@ -1497,12 +1492,12 @@ describe("preferredFrontend in payments", () => {
   beforeEach(() => {
     originalFrontends = { ...config.frontends };
     // Temporarily add an alternative frontend
-    (config.frontends as FrontendsConfig).alt = altFrontend;
+    config.frontends.alt = altFrontend;
   });
 
   afterEach(() => {
     // Restore original frontends config
-    delete (config.frontends as FrontendsConfig).alt;
+    delete config.frontends.alt;
     Object.assign(config.frontends, originalFrontends);
   });
 
@@ -1510,8 +1505,8 @@ describe("preferredFrontend in payments", () => {
     const { signup } = await defaultTestEventAndSignup();
     // Set the event's preferredFrontend to the alternative
     const quota = await signup.getQuota();
-    const event = await quota.getEvent();
-    await event.update({ preferredFrontend: "alt" });
+    const event = await quota!.getEvent();
+    await event!.update({ preferredFrontend: "alt" });
 
     const [data, response] = await api.startPayment(signup.id);
     expect(response.statusCode).toBe(200);
@@ -1530,8 +1525,8 @@ describe("preferredFrontend in payments", () => {
     const { signup } = await defaultTestEventAndSignup();
     // Ensure preferredFrontend is "default"
     const quota = await signup.getQuota();
-    const event = await quota.getEvent();
-    await event.update({ preferredFrontend: "default" });
+    const event = await quota!.getEvent();
+    await event!.update({ preferredFrontend: "default" });
 
     const [, response] = await api.startPayment(signup.id);
     expect(response.statusCode).toBe(200);
@@ -1549,8 +1544,8 @@ describe("preferredFrontend in payments", () => {
     const { signup } = await defaultTestEventAndSignup();
     // Set preferredFrontend to a name that doesn't exist in config
     const quota = await signup.getQuota();
-    const event = await quota.getEvent();
-    await event.update({ preferredFrontend: "nonexistent" });
+    const event = await quota!.getEvent();
+    await event!.update({ preferredFrontend: "nonexistent" });
 
     const [, response] = await api.startPayment(signup.id);
     expect(response.statusCode).toBe(200);
@@ -1567,8 +1562,8 @@ describe("preferredFrontend in payments", () => {
   test("completePayment sends email with preferredFrontend URL", async () => {
     const { signup } = await defaultTestEventAndSignup();
     const quota = await signup.getQuota();
-    const event = await quota.getEvent();
-    await event.update({ preferredFrontend: "alt" });
+    const event = await quota!.getEvent();
+    await event!.update({ preferredFrontend: "alt" });
 
     // Create a PENDING payment
     await api.startPayment(signup.id);
@@ -1594,8 +1589,8 @@ describe("preferredFrontend in payments", () => {
   test("payment confirmation email uses preferredFrontend URL", async () => {
     const { signup } = await defaultTestEventAndSignup();
     const quota = await signup.getQuota();
-    const event = await quota.getEvent();
-    await event.update({ preferredFrontend: "alt" });
+    const event = await quota!.getEvent();
+    await event!.update({ preferredFrontend: "alt" });
 
     // Create a PENDING payment
     await api.startPayment(signup.id);
@@ -1616,8 +1611,8 @@ describe("preferredFrontend in payments", () => {
   test("payment confirmation email falls back to default for unknown frontend name", async () => {
     const { signup } = await defaultTestEventAndSignup();
     const quota = await signup.getQuota();
-    const event = await quota.getEvent();
-    await event.update({ preferredFrontend: "nonexistent" });
+    const event = await quota!.getEvent();
+    await event!.update({ preferredFrontend: "nonexistent" });
 
     // Create a PENDING payment
     await api.startPayment(signup.id);

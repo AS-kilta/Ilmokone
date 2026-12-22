@@ -16,7 +16,8 @@ import _0011_add_price_fields from "./0011-add-price-fields";
 import _0012_add_payments from "./0012-add-payments";
 import _0013_add_preferredFrontend from "./0013-add-preferredFrontend";
 import _0014_add_hideQuotaSizes from "./0014-add-hideQuotaSizes";
-
+import _0015_null_empty_question_options from "./0015-null-empty-question-options";
+import _0016_add_settings from "./0016-add-settings";
 
 const migrations: RunnableMigration<Sequelize>[] = [
   _0000_initial,
@@ -34,7 +35,8 @@ const migrations: RunnableMigration<Sequelize>[] = [
   _0012_add_payments,
   _0013_add_preferredFrontend,
   _0014_add_hideQuotaSizes,
-  
+  _0015_null_empty_question_options,
+  _0016_add_settings,
 ];
 
 export default migrations;

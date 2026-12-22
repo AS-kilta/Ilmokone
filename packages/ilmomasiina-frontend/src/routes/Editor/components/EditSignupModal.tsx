@@ -18,6 +18,7 @@ import { QuotaID } from "@tietokilta/ilmomasiina-models";
 import FieldRow from "../../../components/FieldRow";
 import type { TKey } from "../../../i18n";
 import type { EditorEvent, EditorSignup } from "../../../modules/editor/types";
+import { useCurrency } from "../../../modules/settings";
 import useStore from "../../../modules/store";
 import useEvent from "../../../utils/useEvent";
 import CommonFields from "../../EditSignup/components/CommonFields";
@@ -30,7 +31,6 @@ const QuotaField = (props: FieldInputProps<QuotaID>) => {
   return (
     <BsForm.Select {...props}>
       {quotas.map((quota) => (
-        // eslint-disable-next-line react/no-array-index-key
         <option key={quota.id} value={quota.id}>
           {quota.title}
         </option>
@@ -84,7 +84,7 @@ const EditSignupModalBody = ({ handleSubmit, submitting }: FormRenderProps<Signu
       </Modal.Body>
       <Modal.Footer>
         {submitting && <Spinner animation="border" />}
-        <Button variant="muted" onClick={signupEditCanceled} disabled={submitting}>
+        <Button variant="link" onClick={signupEditCanceled} disabled={submitting}>
           {t("editor.editSignup.action.cancel")}
         </Button>
         <Button variant="primary" type="submit" disabled={submitting}>
@@ -98,6 +98,7 @@ const EditSignupModalBody = ({ handleSubmit, submitting }: FormRenderProps<Signu
 const EditSignupModal = () => {
   const { editedSignup, saveSignup, signupEditCanceled } = useStore((state) => state.editor);
   const { values } = useFormState<EditorEvent>();
+  const currency = useCurrency();
   const { t } = useTranslation();
 
   // We will reuse components from the user signup form, so prepare a mock context.
@@ -110,7 +111,7 @@ const EditSignupModal = () => {
       position: null,
       confirmed: false,
       price: 0,
-      currency: CURRENCY,
+      currency,
       products: [],
       paymentStatus: null,
       deletedAt: null,
@@ -126,7 +127,7 @@ const EditSignupModal = () => {
       editToken: "",
       isNew: true,
       event: convertedEvent,
-      localizedEvent: getLocalizedEvent(convertedEvent, editedSignup?.language ?? values.defaultLanguage),
+      localizedEvent: getLocalizedEvent(convertedEvent, editedSignup.language ?? values.defaultLanguage),
       signup,
       localizedSignup: signup, // No need for quota name localization
       editingClosedOnLoad: false,
@@ -137,7 +138,7 @@ const EditSignupModal = () => {
       canEditNameAndEmail: true,
       canEditPaidQuestions: true,
     };
-  }, [values, editedSignup]);
+  }, [values, editedSignup, currency]);
 
   const initialValues = useMemo(() => editedSignup && signupToFormData(editedSignup), [editedSignup]);
 

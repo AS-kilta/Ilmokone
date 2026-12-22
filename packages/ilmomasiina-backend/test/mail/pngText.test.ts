@@ -65,13 +65,13 @@ describe("pngText and EmailService PNG/CID delivery", () => {
     expect(subject).toBe("Salasanasi AS Ilmokoneeseen on nollattu");
     expect(html).toContain("cid:img_");
     expect(attachments).toBeDefined();
-    expect(attachments.length).toBeGreaterThanOrEqual(1);
-    expect(attachments[0]).toMatchObject({
+    expect(attachments!.length).toBeGreaterThanOrEqual(1);
+    expect(attachments![0]).toMatchObject({
       contentType: "image/png",
     });
-    expect(attachments[0].filename).toMatch(/^img_\d+\.png$/);
-    expect(attachments[0].cid).toMatch(/^img_\d+$/);
-    expect(attachments[0].content).toBeInstanceOf(Buffer);
+    expect(attachments![0].filename).toMatch(/^img_\d+\.png$/);
+    expect(attachments![0].cid).toMatch(/^img_\d+$/);
+    expect(attachments![0].content).toBeInstanceOf(Buffer);
   });
 
   test("renders full phrases with punctuation without truncation or NaN corruption", () => {

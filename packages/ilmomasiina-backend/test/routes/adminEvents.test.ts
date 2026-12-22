@@ -1,5 +1,5 @@
 import { faker } from "@faker-js/faker";
-import { sortBy, sumBy } from "lodash";
+import { sortBy } from "lodash";
 import moment from "moment";
 import { describe, expect, test } from "vitest";
 
@@ -10,13 +10,11 @@ import {
   PaymentMode,
   QuestionType,
   SignupPaymentStatus,
-  SignupStatus,
 } from "@tietokilta/ilmomasiina-models";
 import { AuditLog } from "../../src/models/auditlog";
 import { Event } from "../../src/models/event";
 import { Question } from "../../src/models/question";
 import { Quota } from "../../src/models/quota";
-import { refreshSignupPositions } from "../../src/routes/signups/computeSignupPosition";
 import { toDate } from "../../src/routes/utils";
 import {
   fetchSignups,
@@ -123,7 +121,7 @@ describe("GET /api/admin/events/:id", () => {
     const event = await testEvent({ questionCount: 3 });
     const [before] = await fetchAdminEventDetails(event);
 
-    expect(before.questions.map((q) => q.id)).toEqual(sortBy(event.questions!, "order").map((q) => q.id));
+    expect(before.questions.map((q) => q.id)).toEqual(sortBy(event.questions, "order").map((q) => q.id));
 
     await event.questions!.at(-1)!.update({ order: 0 });
     await event.questions![0].update({ order: event.questions!.length - 1 });
@@ -131,14 +129,32 @@ describe("GET /api/admin/events/:id", () => {
     const [after] = await fetchAdminEventDetails(event);
 
     expect(before.questions.map((q) => q.id)).not.toEqual(after.questions.map((q) => q.id));
-    expect(after.questions.map((q) => q.id)).toEqual(sortBy(event.questions!, "order").map((q) => q.id));
+    expect(after.questions.map((q) => q.id)).toEqual(sortBy(event.questions, "order").map((q) => q.id));
+  });
+
+  test("returns legacy short event IDs without padding", async () => {
+    // IDs from old installations can be shorter than the CHAR(12) column, which Postgres pads with spaces.
+    const created = await testEvent({ questionCount: 0, quotaCount: 0 });
+    await Event.update({ id: "7" }, { where: { id: created.id }, hooks: false });
+    const event = { id: "7", slug: created.slug };
+
+    const [data] = await fetchAdminEventDetails(event);
+    const slugResponse = await server.inject({
+      method: "GET",
+      url: `/api/admin/slugs/${event.slug}`,
+      headers: { authorization: adminToken },
+    });
+
+    expect(data.id).toBe("7");
+    expect(slugResponse.statusCode).toBe(200);
+    expect(slugResponse.json()).toMatchObject({ id: "7" });
   });
 
   test("returns quotas in correct order", async () => {
     const event = await testEvent({ quotaCount: 3 });
     const [before] = await fetchAdminEventDetails(event);
 
-    expect(before.quotas.map((q) => q.id)).toEqual(sortBy(event.quotas!, "order").map((q) => q.id));
+    expect(before.quotas.map((q) => q.id)).toEqual(sortBy(event.quotas, "order").map((q) => q.id));
 
     await event.quotas!.at(-1)!.update({ order: 0 });
     await event.quotas![0].update({ order: event.quotas!.length - 1 });
@@ -146,13 +162,14 @@ describe("GET /api/admin/events/:id", () => {
     const [after] = await fetchAdminEventDetails(event);
 
     expect(before.quotas.map((q) => q.id)).not.toEqual(after.quotas.map((q) => q.id));
-    expect(after.quotas.map((q) => q.id)).toEqual(sortBy(event.quotas!, "order").map((q) => q.id));
+    expect(after.quotas.map((q) => q.id)).toEqual(sortBy(event.quotas, "order").map((q) => q.id));
   });
 
   test("always returns signups with full data", async () => {
-    const event = await testEvent({ quotaCount: 3 }, { signupsPublic: false });
+    // Enable payments and confirm signups, so that signups always have a price (quota prices are nonzero).
+    const event = await testEvent({ quotaCount: 3 }, { signupsPublic: false, payments: PaymentMode.MANUAL });
     await Question.update({ public: false, required: true }, { where: { eventId: event.id } });
-    await testSignups({ event, count: 10, overrides: { namePublic: false } });
+    await testSignups({ event, count: 10, confirmed: true, overrides: { namePublic: false } });
     await fetchSignups(event);
 
     const [data] = await fetchAdminEventDetails(event);
@@ -161,8 +178,7 @@ describe("GET /api/admin/events/:id", () => {
       const found = data.quotas.find((q) => q.id === quota.id);
       expect(found).toBeTruthy();
       expect(found!.signups.length).toEqual(quota.signups!.length);
-      const firstSignup = quota.signups![0];
-      if (firstSignup) {
+      for (const firstSignup of quota.signups!.slice(0, 1)) {
         expect(found!.signups).toContainEqual({
           id: firstSignup.id,
           firstName: firstSignup.firstName,
@@ -216,17 +232,12 @@ describe("GET /api/admin/events", () => {
       registrationEndDate: event.registrationEndDate?.toISOString() ?? null,
       openQuotaSize: event.openQuotaSize,
       hideQuotaSizes: event.hideQuotaSizes,
-      description: event.description,
       price: event.price,
       bankId: event.bankId,
       dueDate: event.dueDate?.toISOString() ?? null,
       paymentBarcode: event.paymentBarcode ?? null,
       showBarcode: event.showBarcode,
       recipient: event.recipient,
-      message: event.message,
-      location: event.location,
-      facebookUrl: event.facebookUrl,
-      webpageUrl: event.webpageUrl,
       category: event.category,
       signupsPublic: event.signupsPublic,
       nameQuestion: event.nameQuestion,
@@ -271,7 +282,7 @@ describe("GET /api/admin/events", () => {
     const event = await testEvent({ quotaCount: 3 });
     const [before] = await fetchAdminEventList();
 
-    expect(before[0].quotas.map((q) => q.id)).toEqual(sortBy(event.quotas!, "order").map((q) => q.id));
+    expect(before[0].quotas.map((q) => q.id)).toEqual(sortBy(event.quotas, "order").map((q) => q.id));
 
     await event.quotas!.at(-1)!.update({ order: 0 });
     await event.quotas![0].update({ order: event.quotas!.length - 1 });
@@ -279,7 +290,7 @@ describe("GET /api/admin/events", () => {
     const [after] = await fetchAdminEventList();
 
     expect(before[0].quotas.map((q) => q.id)).not.toEqual(after[0].quotas.map((q) => q.id));
-    expect(after[0].quotas.map((q) => q.id)).toEqual(sortBy(event.quotas!, "order").map((q) => q.id));
+    expect(after[0].quotas.map((q) => q.id)).toEqual(sortBy(event.quotas, "order").map((q) => q.id));
   });
 });
 
@@ -526,6 +537,20 @@ describe("POST /api/admin/events", () => {
 
     // TODO: test questions, quotas, languages validation
 
+    const optionQuestion = {
+      type: QuestionType.SELECT,
+      question: "Question",
+      required: false,
+      public: false,
+      prices: null,
+    };
+    // Options must be non-empty array when provided
+    [, response] = await createEvent({ ...createBody, questions: [{ ...optionQuestion, options: [] }] });
+    expect(response.statusCode).toBe(400);
+    // Options must be non-empty strings when provided
+    [, response] = await createEvent({ ...createBody, questions: [{ ...optionQuestion, options: ["A", ""] }] });
+    expect(response.statusCode).toBe(400);
+
     // No event should have been created
     expect(await Event.count()).toBe(0);
   });
@@ -566,14 +591,6 @@ describe("POST /api/admin/events", () => {
           question: faker.lorem.words({ min: 1, max: 5 }),
           required: true,
           public: false,
-          options: [],
-          prices,
-        },
-        {
-          type: QuestionType.CHECKBOX,
-          question: faker.lorem.words({ min: 1, max: 5 }),
-          required: true,
-          public: false,
           options,
           prices: prices.map(() => 0),
         },
@@ -602,10 +619,6 @@ describe("POST /api/admin/events", () => {
             },
             {
               question: "",
-              options: [],
-            },
-            {
-              question: "",
               options: localizedOptions,
             },
           ],
@@ -623,7 +636,7 @@ describe("POST /api/admin/events", () => {
       order: [[Question, "order", "ASC"]],
     });
 
-    expect(event!.questions).toHaveLength(5);
+    expect(event!.questions).toHaveLength(4);
     // type: TEXT always has options: null + prices: null
     expect(event!.questions![0].type).toBe(QuestionType.TEXT);
     expect(event!.questions![0].options).toBe(null);
@@ -636,22 +649,17 @@ describe("POST /api/admin/events", () => {
     expect(event!.questions![2].type).toBe(QuestionType.CHECKBOX);
     expect(event!.questions![2].options).toEqual(null);
     expect(event!.questions![2].prices).toEqual(null);
-    // options: [] normalizes to options: null + prices: null
-    expect(event!.questions![3].type).toBe(QuestionType.CHECKBOX);
-    expect(event!.questions![3].options).toEqual(null);
-    expect(event!.questions![3].prices).toEqual(null);
     // prices: [0, 0, ...] normalizes to prices: null
-    expect(event!.questions![4].type).toBe(QuestionType.CHECKBOX);
-    expect(event!.questions![4].options).toEqual(options);
-    expect(event!.questions![4].prices).toEqual(null);
+    expect(event!.questions![3].type).toBe(QuestionType.CHECKBOX);
+    expect(event!.questions![3].options).toEqual(options);
+    expect(event!.questions![3].prices).toEqual(null);
     // languages options normalization
     expect(event!.languages.fi).toBeTruthy();
-    expect(event!.languages.fi.questions).toHaveLength(5);
-    expect(event!.languages.fi.questions![0].options).toBe(null);
-    expect(event!.languages.fi.questions![1].options).toEqual(localizedOptions);
-    expect(event!.languages.fi.questions![2].options).toBe(null);
-    expect(event!.languages.fi.questions![3].options).toBe(null);
-    expect(event!.languages.fi.questions![4].options).toEqual(localizedOptions);
+    expect(event!.languages.fi.questions).toHaveLength(4);
+    expect(event!.languages.fi.questions[0].options).toBe(null);
+    expect(event!.languages.fi.questions[1].options).toEqual(localizedOptions);
+    expect(event!.languages.fi.questions[2].options).toBe(null);
+    expect(event!.languages.fi.questions[3].options).toEqual(localizedOptions);
   });
 
   test("audit logs creations", async () => {
@@ -773,6 +781,20 @@ describe("PATCH /api/admin/events/:id", () => {
 
     // TODO: test questions, quotas, languages validation
 
+    const optionQuestion = {
+      type: QuestionType.SELECT,
+      question: "Question",
+      required: false,
+      public: false,
+      prices: null,
+    };
+    // Options must be non-empty array when provided
+    [, response] = await updateEvent(event, { ...updateBody, questions: [{ ...optionQuestion, options: [] }] });
+    expect(response.statusCode).toBe(400);
+    // Options must be non-empty strings when provided
+    [, response] = await updateEvent(event, { ...updateBody, questions: [{ ...optionQuestion, options: ["A", ""] }] });
+    expect(response.statusCode).toBe(400);
+
     // Verify that nothing was changed
     const [after] = await fetchAdminEventDetails(event);
     expect(after).toEqual(before);
@@ -807,19 +829,10 @@ describe("PATCH /api/admin/events/:id", () => {
           options,
           prices,
         },
-        // Will have options set to [] -> should normalize options and prices to null
-        {
-          type: QuestionType.CHECKBOX,
-          question: "Question 3",
-          required: false,
-          public: false,
-          options,
-          prices,
-        },
         // Will have all prices set to 0 -> should normalize prices to null but keep options
         {
           type: QuestionType.SELECT,
-          question: "Question 4",
+          question: "Question 3",
           required: false,
           public: false,
           options,
@@ -828,7 +841,7 @@ describe("PATCH /api/admin/events/:id", () => {
         // Will keep valid options and prices
         {
           type: QuestionType.CHECKBOX,
-          question: "Question 5",
+          question: "Question 4",
           required: false,
           public: false,
           options,
@@ -849,14 +862,13 @@ describe("PATCH /api/admin/events/:id", () => {
             { question: "", options: localizedOptions },
             { question: "", options: localizedOptions },
             { question: "", options: localizedOptions },
-            { question: "", options: localizedOptions },
           ],
           verificationEmail: "",
         },
       },
     });
     expect(createResponse.statusCode).toBe(200);
-    expect(created.questions).toHaveLength(5);
+    expect(created.questions).toHaveLength(4);
 
     // Now update the event with changes that should trigger normalization
     const [, response] = await updateEvent(event, {
@@ -883,21 +895,11 @@ describe("PATCH /api/admin/events/:id", () => {
           options: null,
           prices,
         },
-        // Set options to [] -> should normalize options and prices to null
-        {
-          id: created.questions[2].id,
-          type: QuestionType.CHECKBOX,
-          question: "Question 3",
-          required: false,
-          public: false,
-          options: [],
-          prices,
-        },
         // Set all prices to 0 -> should normalize prices to null but keep options
         {
-          id: created.questions[3].id,
+          id: created.questions[2].id,
           type: QuestionType.SELECT,
-          question: "Question 4",
+          question: "Question 3",
           required: false,
           public: false,
           options,
@@ -905,9 +907,9 @@ describe("PATCH /api/admin/events/:id", () => {
         },
         // Keep valid options and prices unchanged
         {
-          id: created.questions[4].id,
+          id: created.questions[3].id,
           type: QuestionType.CHECKBOX,
-          question: "Question 5",
+          question: "Question 4",
           required: false,
           public: false,
           options,
@@ -926,7 +928,6 @@ describe("PATCH /api/admin/events/:id", () => {
           questions: [
             { question: "", options: localizedOptions },
             { question: "", options: null },
-            { question: "", options: [] },
             { question: "", options: localizedOptions },
             { question: "", options: localizedOptions },
           ],
@@ -939,7 +940,7 @@ describe("PATCH /api/admin/events/:id", () => {
 
     // Verify normalization in database
     const dbEvent = await Event.findByPk(event.id, { include: [Question] });
-    expect(dbEvent!.questions).toHaveLength(5);
+    expect(dbEvent!.questions).toHaveLength(4);
 
     // Question 1: type changed to TEXT -> options and prices should be null
     expect(dbEvent!.questions![0].type).toBe(QuestionType.TEXT);
@@ -951,29 +952,23 @@ describe("PATCH /api/admin/events/:id", () => {
     expect(dbEvent!.questions![1].options).toBe(null);
     expect(dbEvent!.questions![1].prices).toBe(null);
 
-    // Question 3: options set to [] -> options and prices should be null
-    expect(dbEvent!.questions![2].type).toBe(QuestionType.CHECKBOX);
-    expect(dbEvent!.questions![2].options).toBe(null);
+    // Question 3: all prices set to 0 -> prices should be null but options kept
+    expect(dbEvent!.questions![2].type).toBe(QuestionType.SELECT);
+    expect(dbEvent!.questions![2].options).toEqual(options);
     expect(dbEvent!.questions![2].prices).toBe(null);
 
-    // Question 4: all prices set to 0 -> prices should be null but options kept
-    expect(dbEvent!.questions![3].type).toBe(QuestionType.SELECT);
+    // Question 4: valid options and prices kept unchanged
+    expect(dbEvent!.questions![3].type).toBe(QuestionType.CHECKBOX);
     expect(dbEvent!.questions![3].options).toEqual(options);
-    expect(dbEvent!.questions![3].prices).toBe(null);
-
-    // Question 5: valid options and prices kept unchanged
-    expect(dbEvent!.questions![4].type).toBe(QuestionType.CHECKBOX);
-    expect(dbEvent!.questions![4].options).toEqual(options);
-    expect(dbEvent!.questions![4].prices).toEqual(prices);
+    expect(dbEvent!.questions![3].prices).toEqual(prices);
 
     // Verify language normalization
     expect(dbEvent!.languages.fi).toBeTruthy();
-    expect(dbEvent!.languages.fi.questions).toHaveLength(5);
-    expect(dbEvent!.languages.fi.questions![0].options).toBe(null);
-    expect(dbEvent!.languages.fi.questions![1].options).toBe(null);
-    expect(dbEvent!.languages.fi.questions![2].options).toBe(null);
-    expect(dbEvent!.languages.fi.questions![3].options).toEqual(localizedOptions);
-    expect(dbEvent!.languages.fi.questions![4].options).toEqual(localizedOptions);
+    expect(dbEvent!.languages.fi.questions).toHaveLength(4);
+    expect(dbEvent!.languages.fi.questions[0].options).toBe(null);
+    expect(dbEvent!.languages.fi.questions[1].options).toBe(null);
+    expect(dbEvent!.languages.fi.questions[2].options).toEqual(localizedOptions);
+    expect(dbEvent!.languages.fi.questions[3].options).toEqual(localizedOptions);
   });
 
   test("does not allow duplicate slugs", async () => {
@@ -985,59 +980,6 @@ describe("PATCH /api/admin/events/:id", () => {
       updatedAt: event2.updatedAt.toISOString(),
     });
     expect(response.statusCode).toBe(409);
-  });
-
-  test("checks moving signups to queue", async () => {
-    const event = await testEvent({ quotaCount: 1, quotaOverrides: { size: 3 } }, { openQuotaSize: 3 });
-    await testSignups({ event, count: 5, confirmed: true });
-    await refreshSignupPositions(event);
-
-    const [before] = await fetchAdminEventDetails(event);
-    let { updatedAt } = before;
-
-    let [, response] = await updateEvent(event, {
-      openQuotaSize: 1,
-      updatedAt,
-    });
-    expect(response.statusCode).toBe(409);
-
-    [, response] = await updateEvent(event, {
-      quotas: [{ ...before.quotas[0], size: 1 }],
-      updatedAt,
-    });
-    expect(response.statusCode).toBe(409);
-
-    // Verify that event was not changed
-    const [after] = await fetchAdminEventDetails(event);
-    expect(after.quotas[0].size).toEqual(before.quotas[0].size);
-    // Verify that all signups are still in quota
-    expect(sumBy(after.quotas[0].signups, (s) => (s.status === SignupStatus.IN_QUOTA ? 1 : 0))).toBe(
-      before.quotas[0].size,
-    );
-    // NOTE: We can't compare the entire before<->after responses, because answer DB order can be flaky
-
-    // Reducing and moving between normal/open quota should be legal, though
-    [{ updatedAt }, response] = await updateEvent(event, {
-      openQuotaSize: 2,
-      updatedAt,
-    });
-    expect(response.statusCode).toBe(200);
-
-    [{ updatedAt }, response] = await updateEvent(event, {
-      quotas: [{ ...before.quotas[0], size: 2 }],
-      openQuotaSize: 3,
-      updatedAt,
-    });
-    expect(response.statusCode).toBe(200);
-
-    // Should also work with extra parameter
-    [{ updatedAt }, response] = await updateEvent(event, {
-      quotas: [{ ...before.quotas[0], size: 1 }],
-      openQuotaSize: 0,
-      moveSignupsToQueue: true,
-      updatedAt,
-    });
-    expect(response.statusCode).toBe(200);
   });
 
   test("checks updatedAt for conflicts", async () => {

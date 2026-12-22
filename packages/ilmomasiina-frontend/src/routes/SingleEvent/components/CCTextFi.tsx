@@ -1,4 +1,4 @@
-const CCTextFi: string = `Haluamme toiminnan killassa olevan turvallista kaikille.
+const CCTextFi = `Haluamme toiminnan killassa olevan turvallista kaikille.
 Jos näet tai koet häirintää killan yhteisössä, ota yhteyttä häirintäyhdyshenkilöön tai hallitukseen.
 
 Killassamme toimii häirintäyhdyshenkilöinä:

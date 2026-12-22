@@ -6,6 +6,7 @@ import { getSequelize } from "../../../models";
 import { Event } from "../../../models/event";
 import { basicEventInfoCached, eventDetailsForUserCached } from "../../events/getEventDetails";
 import { eventsListForUserCached } from "../../events/getEventsList";
+import { eventsAsICalCached } from "../../ical";
 
 export default async function deleteEvent(
   request: FastifyRequest<{ Params: AdminEventPathParams }>,
@@ -19,16 +20,15 @@ export default async function deleteEvent(
     }
 
     // Delete the DB object
-    await event?.destroy({ transaction });
+    await event.destroy({ transaction });
 
-    if (event) {
-      await request.logEvent(AuditEvent.DELETE_EVENT, { event, transaction });
-    }
+    await request.logEvent(AuditEvent.DELETE_EVENT, { event }, transaction);
   });
 
   eventsListForUserCached.invalidate();
   basicEventInfoCached.invalidate();
   eventDetailsForUserCached.invalidate();
+  eventsAsICalCached.invalidate();
 
   response.status(204);
 }

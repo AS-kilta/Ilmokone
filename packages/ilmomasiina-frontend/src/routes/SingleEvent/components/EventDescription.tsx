@@ -78,7 +78,7 @@ const EventDescription = () => {
             variant="secondary"
             className="ilmo--copy-barcode"
             onClick={() => {
-              navigator.clipboard.writeText(event.paymentBarcode || "");
+              void navigator.clipboard.writeText(event.paymentBarcode || "");
             }}
           >
             {t("singleEvent.info.copyBarcode")}

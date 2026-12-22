@@ -1,11 +1,12 @@
 import { marked } from "marked";
 import { Trans, useTranslation } from "react-i18next";
 
+import { PaymentMode } from "@tietokilta/ilmomasiina-models";
 import { adminUrl } from "../../config";
 import type { Event } from "../../models/event";
 
 interface EventDetailsProps {
-  event: Event | { title: string; location?: string | null; [key: string]: any };
+  event: Event | { title: string; location?: string | null; [key: string]: unknown };
   date: string | null;
 }
 
@@ -107,7 +108,7 @@ export function LoginLink({ siteUrl }: { siteUrl?: string }) {
 }
 
 interface PendingPaymentWarningProps {
-  event: Event | { payments?: string | null; [key: string]: any };
+  event: Event | { payments?: string | null; [key: string]: unknown };
   signupLink: string;
 }
 
@@ -117,7 +118,7 @@ export function PendingPaymentWarning({ event, signupLink }: PendingPaymentWarni
     <div className="content-block">
       <p className="bodyText">
         <strong>{t("emails.pendingPayment")}</strong>
-        {event.payments === "online" && (
+        {event.payments === PaymentMode.ONLINE && (
           <>
             {" "}
             <Trans t={t} i18nKey="emails.completePayment">
@@ -137,7 +138,7 @@ interface VerificationEmailProps {
 
 export function VerificationEmail({ verificationEmail }: VerificationEmailProps) {
   if (!verificationEmail) return null;
-  const html = marked.parse(verificationEmail, { async: false }) as string;
+  const html = marked.parse(verificationEmail, { async: false });
   return (
     <div
       className="content-block"

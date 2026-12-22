@@ -1,30 +1,33 @@
 name: Build & deploy
+# Build Docker image and NPM packages, push to GitHub Packages and NPM, and deploy to Azure App Service.
+# npm trusted publishing is tied to this file's name; don't rename it blindly.
 
 env:
   # Change this to upload the built image to your own organization.
   docker_tag: "ghcr.io/AS-kilta/Ilmokone"
-
-  # Change these to customize your build.
-  branding_header_title_text: "AS Ilmokone"
-  branding_header_title_text_short: "Ilmokone"
-  branding_footer_gdpr_text: "Tietosuoja"
-  branding_footer_gdpr_link: "https://as.fi/guild/legal/privacy-policy-ilmokone"
-  branding_footer_home_text: "as.fi"
-  branding_footer_home_link: "https://as.fi"
-  branding_login_placeholder_email: "admin@as.fi"
-  currency: "EUR"
-  default_language: "fi"
-  app_timezone: "Europe/Helsinki"
+  # Looking for branding settings here? Ilmomasiina 3.0 and later can be customized at runtime, without rebuilding!
+  # See installation.md and please avoid forking the repo just to change colors, images and texts.
 
 on:
   push:
     branches:
       - main
 
+# Queue builds for the same branch/tag. The deploy job separately queues all deploys.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint & type-check
     uses: ./.github/workflows/lint-test.yml
+    with:
+      # We'll build the Docker image ourselves, so don't bother.
+      skip-docker: true
 
   packagejson:
     name: Check package.json versions
@@ -32,16 +35,16 @@ jobs:
     if: github.ref_type == 'tag'
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Check package.json versions against tag
         run: |
           errors=0
           for file in package.json packages/*/package.json
           do
-            if cat $file | jq '"v" + .version' | grep -Fqvx '"${{ github.ref_name }}"'
+            if [ "v$(jq -r .version "$file")" != "$GITHUB_REF_NAME" ]
             then
-              echo "::error file=$file::The version here does not match the Git tag you pushed (${{ github.ref_name }}). This would cause no NPM packages to be published."
+              echo "::error file=$file::The version here does not match the Git tag you pushed ($GITHUB_REF_NAME). This would cause no NPM packages to be published."
               errors=1
             fi
           done
@@ -59,13 +62,13 @@ jobs:
     if: github.repository == 'AS-kilta/Ilmokone'
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7.0.1
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4.4.1
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
@@ -73,12 +76,13 @@ jobs:
 
       - name: Generate Docker metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6.2.0
         with:
           images: ${{ env.docker_tag }}
           tags: |
             type=semver,pattern={{version}},enable=${{ github.ref_type == 'tag' }}
             type=semver,pattern={{major}}.{{minor}},enable=${{ github.ref_type == 'tag' }}
+            type=semver,pattern={{major}},enable=${{ github.ref_type == 'tag' }}
             type=ref,event=branch,enable=${{ github.ref_type == 'branch' }}
             type=sha
 
@@ -87,22 +91,131 @@ jobs:
         run: echo "version=$(git describe --always --tags)" >> "$GITHUB_OUTPUT"
 
       - name: Push to GitHub Packages
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Customize your build here
           build-args: |
-            BRANDING_HEADER_TITLE_TEXT=${{ env.branding_header_title_text }}
-            BRANDING_HEADER_TITLE_TEXT_SHORT=${{ env.branding_header_title_text_short }}
-            BRANDING_FOOTER_GDPR_TEXT=${{ env.branding_footer_gdpr_text }}
-            BRANDING_FOOTER_GDPR_LINK=${{ env.branding_footer_gdpr_link }}
-            BRANDING_FOOTER_HOME_TEXT=${{ env.branding_footer_home_text }}
-            BRANDING_FOOTER_HOME_LINK=${{ env.branding_footer_home_link }}
-            BRANDING_LOGIN_PLACEHOLDER_EMAIL=${{ env.branding_login_placeholder_email }}
-            CURRENCY=${{ env.currency }}
-            DEFAULT_LANGUAGE=${{ env.default_language }}
-            APP_TIMEZONE=${{ env.app_timezone }}
             VERSION=${{steps.get-version.outputs.version}}
+    outputs:
+      tag: ${{ steps.meta.outputs.version }}
+      version: ${{ steps.get-version.outputs.version }}
+
+  # This is disabled on forks, you'll most likely need to modify it anyway for your usage
+  deploy:
+    name: Push update to App Service
+    needs: [docker]
+    if: github.repository == 'Tietokilta/ilmomasiina' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v3.')
+    runs-on: ubuntu-latest
+    environment: production
+    # One deploy to the app at a time.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Login via Azure CLI
+        uses: azure/login@v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: azure/webapps-deploy@v3.0.8
+        with:
+          app-name: tik-ilmo-prod-app
+          images: "${{ env.docker_tag }}:${{ needs.docker.outputs.tag }}"
+
+      # webapps-deploy returns before App Service switches containers. Wait up to 10 minutes
+      # for /api/ to report the new tag in X-Ilmomasiina-Version, 3 times in a row.
+      - name: Wait for the new version to serve traffic
+        env:
+          HEALTH_URL: https://ilmo.tietokilta.fi/api/
+          VERSION: ${{ needs.docker.outputs.version }}
+        run: |
+          matches=0
+          while [ "$SECONDS" -lt 600 ]; do
+            # No cookies, so App Service's affinity cookie can't pin an instance.
+            version=$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' -o /dev/null -D - "$HEALTH_URL" \
+              | tr -d '\r' | sed -n 's/^x-ilmomasiina-version: *//Ip') || version=
+            echo "Serving: ${version:-(no version)}"
+            if [ "$version" = "$VERSION" ]; then
+              matches=$((matches + 1))
+              if [ "$matches" -ge 3 ]; then exit 0; fi
+            else
+              matches=0
+            fi
+            sleep 10
+          done
+          echo "::error::$HEALTH_URL did not serve $VERSION 3 times in a row within 10 minutes"
+          exit 1
+
+  # This is disabled on forks since you probably don't need to upload your own packages
+  npm:
+    name: Publish JS packages
+    # We skip the Docker build in lint-test.yml, so depend on the docker job here for validation.
+    needs: [lint, packagejson, docker]
+    permissions:
+      packages: write
+      contents: read
+      # NPM OIDC auth
+      id-token: write
+    if: github.repository == 'Tietokilta/ilmomasiina' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7.0.1
+
+      - name: Install pnpm via corepack
+        run: corepack enable
+
+      - name: Setup Node.js for NPM
+        uses: actions/setup-node@v7.1.0
+        with:
+          registry-url: "https://registry.npmjs.org"
+          node-version-file: ".nvmrc"
+          cache: pnpm
+
+      - # Necessary for OIDC auth
+        name: Update npm to latest
+        run: npm install -g npm@^11
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: |
+          pnpm run --filter @tietokilta/ilmomasiina-models build
+          pnpm run --filter @tietokilta/ilmomasiina-client build
+
+      - name: Determine NPM tag
+        id: npm-tag
+        run: |
+          if [[ "$GITHUB_REF_NAME" == *-beta* ]] || [[ "$GITHUB_REF_NAME" == *-rc* ]]; then
+            echo "tag=next" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            echo "tag=dev" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to NPM
+        run: |
+          pnpm publish --filter @tietokilta/ilmomasiina-models --no-git-checks --access public --tag "${{ steps.npm-tag.outputs.tag }}"
+          pnpm publish --filter @tietokilta/ilmomasiina-client --no-git-checks --access public --tag "${{ steps.npm-tag.outputs.tag }}"
+
+      - name: Setup Node.js for GitHub Packages
+        uses: actions/setup-node@v7.1.0
+        with:
+          registry-url: "https://npm.pkg.github.com"
+
+      - name: Publish to GitHub Packages
+        run: |
+          pnpm publish --filter @tietokilta/ilmomasiina-models --no-git-checks --access public --tag "${{ steps.npm-tag.outputs.tag }}"
+          pnpm publish --filter @tietokilta/ilmomasiina-client --no-git-checks --access public --tag "${{ steps.npm-tag.outputs.tag }}"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

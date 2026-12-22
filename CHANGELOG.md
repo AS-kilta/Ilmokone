@@ -11,25 +11,48 @@
 **Breaking changes:**
 
 - Removed support for MySQL databases; only PostgreSQL is supported from now on
+- The new Settings page allows admins to customize the app: headers and footers, logo, favicons, theme colors,
+  time zone, default language, iCal calendar name.
+  - **You no longer need to fork or rebuild the frontend** to customize these settings.
+  - To migrate an existing customized instance:
+    - `BRANDING_*`, `BRANDING_ICAL_*`, `APP_TIMEZONE`, and `DEFAULT_LANGUAGE` env variables are imported
+      to the database on first run, if set. **Remove them after the first run**, or just reset them in Settings.
+    - `BRANDING_*`, build arguments are no longer supported. Remove them and reset them on the Settings page after
+      upgrading.
+    - Icons/logos in source files and `_definitions.scss` changes are no longer supported. Remove them
+      and reset them on the Settings page after upgrading.
+  - Admins are redirected to the Settings page to check the settings once after the migration.
+  - The Settings page warns if transitional environment variables are still set.
+  - Validation of some variables is tighter and invalid values prevent startup.
+  - Built-in Tietokilta branding is removed.
 - Added payment support via Stripe
   - Paid signups cannot be edited or deleted by users after payment, unless the price does not change
   - Custom frontends should be updated to support payments if enabled
   - New error codes and locale strings related to payments
 - Removed support for the `EMAIL_BASE_URL` environment variable. Use `BASE_URL` and/or `FRONTENDS` instead.
 - Removed support for the `MAIL_DEFAULT_LANG` environment variable. Use `DEFAULT_LANGUAGE` instead.
-- Removed support for the `EVENT_DETAILS_URL`, `EDIT_SIGNUP_URL` and `ADMIN_URL`
-  environment variables. Use the new `FRONTENDS` system instead.
+- Removed support for the `EVENT_DETAILS_URL`, `EDIT_SIGNUP_URL` and `ADMIN_URL` environment variables.
+  Use the new `FRONTENDS` system instead.
+- **Admin API:** Empty question options are no longer allowed in the default language.
+- **Admin API**: Removed unnecessary fields from `GET /api/admin/events`.
 - **ilmomasiina-models**: Removed database models (moved to `ilmomasiina-backend`).
 
 **Features:**
 
 - Proper support for multiple frontends
   - Events can now specify a preferred frontend, and emails will use the correct URLs
+- Signup confirmations now include an iCal attachment for adding the event to a calendar
+- Event descriptions now support blockquotes in Markdown
+- Frontend pages now set useful page titles
 - **ilmomasiina-client:** Added payment support to EditSignup, including new state flags in context
 
 **Bug fixes and improvements:**
 
+- The event editor now shows datetimes correctly in the server's timezone
+- Upgraded development tooling to (semi-)modern versions, including TypeScript 6/7, tsx, Vite 8, ESLint 9
+- Upgraded most other dependencies to modern versions
 - Added lots of backend tests
+- Improved performance of admin pages and event lists
 - Improved validation of signup answers
 - Enabled hot reloading of locale files in development mode
 - Emails are now rendered with React instead of Pug, and styles are no longer inlined
