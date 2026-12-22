@@ -53,14 +53,14 @@ export default async function createSignup(
     const signup = await Signup.create({ quotaId: request.body.quotaId }, { transaction });
 
     // Create an audit log event
-    await request.logEvent(AuditEvent.CREATE_SIGNUP, { signup, event: quota.event, transaction });
+    await request.logEvent(AuditEvent.CREATE_SIGNUP, { signup, event: quota.event }, transaction);
 
     return { newSignup: signup, event: quota.event };
   });
 
   // Refresh signup positions. Ignore errors, but wait for this to complete, so that the user
   // gets a status on their signup before it being returned.
-  await refreshSignupPositions(event).catch((error) => console.error(error));
+  await refreshSignupPositions(event).catch((error: unknown) => console.error(error));
 
   const editToken = generateToken(newSignup.id);
 

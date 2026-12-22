@@ -48,6 +48,13 @@ export enum QuestionType {
   CHECKBOX = "checkbox",
 }
 
+/** Question types that have options. */
+export const OPTION_QUESTION_TYPES: QuestionType[] = [QuestionType.SELECT, QuestionType.CHECKBOX];
+/** Question types that do not have options. */
+export const NON_OPTION_QUESTION_TYPES: QuestionType[] = Object.values(QuestionType).filter(
+  (type) => !OPTION_QUESTION_TYPES.includes(type),
+);
+
 /** Payment modes for events. */
 export enum PaymentMode {
   /** No payments. */
@@ -76,6 +83,7 @@ export enum AuditEvent {
   START_PAYMENT = "payment.start",
   COMPLETE_PAYMENT = "payment.complete",
   EXPIRE_PAYMENT = "payment.expire",
+  EDIT_SETTINGS = "settings.edit",
 }
 
 export enum ErrorCode {
@@ -102,6 +110,9 @@ export enum ErrorCode {
   PAYMENT_NOT_FOUND = "PaymentNotFound",
   PAYMENT_NOT_COMPLETE = "PaymentNotComplete",
   PAYMENT_RATE_LIMITED = "PaymentRateLimited",
+  INVALID_TIMEZONE = "InvalidTimezone",
+  INVALID_LANGUAGE = "InvalidLanguage",
+  INVALID_IMAGE = "InvalidImage",
 }
 
 export enum SignupFieldError {

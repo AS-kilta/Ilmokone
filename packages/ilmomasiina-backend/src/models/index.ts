@@ -1,4 +1,5 @@
 import debug from "debug";
+import { types } from "pg";
 import { Sequelize } from "sequelize";
 import { SequelizeStorage, Umzug } from "umzug";
 
@@ -10,6 +11,7 @@ import migrations from "./migrations";
 import setupPaymentModel, { Payment } from "./payment";
 import setupQuestionModel, { Question } from "./question";
 import setupQuotaModel, { Quota } from "./quota";
+import setupSettingModel, { Setting } from "./setting";
 import setupSignupModel, { Signup } from "./signup";
 import setupUserModel from "./user";
 
@@ -44,6 +46,10 @@ async function runMigrations() {
   await umzug.up();
 }
 
+// IDs are stored as CHAR(12), which Postgres pads with spaces. IDs from old installations can be
+// shorter than that, so strip the padding when reading. Comparisons on CHAR columns ignore it anyway.
+types.setTypeParser(types.builtins.BPCHAR, (value) => value.trimEnd());
+
 export default async function setupDatabase() {
   if (sequelize) return sequelize;
 
@@ -55,7 +61,7 @@ export default async function setupDatabase() {
     debugLog(`Connected to ${cfg.host}:${cfg.port} as ${cfg.username}.`);
   } catch (err) {
     const cfg = sequelize.config;
-    console.error(`Error connecting to ${cfg.host}:${cfg.port} as ${cfg.username}: ${err}`);
+    console.error(`Error connecting to ${cfg.host}:${cfg.port} as ${cfg.username}: ${String(err)}`);
     throw err;
   }
 
@@ -67,6 +73,7 @@ export default async function setupDatabase() {
   setupAnswerModel(sequelize);
   setupUserModel(sequelize);
   setupAuditLogModel(sequelize);
+  setupSettingModel(sequelize);
 
   Event.hasMany(Question, {
     foreignKey: {
@@ -129,6 +136,7 @@ export default async function setupDatabase() {
   Answer.belongsTo(Question);
 
   await runMigrations();
+  await Setting.createDefaults();
 
   return sequelize;
 }

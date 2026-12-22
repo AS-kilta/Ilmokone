@@ -2,10 +2,13 @@ import { useCallback, useMemo } from "react";
 
 import { useTranslation } from "react-i18next";
 
+import { useTimezone } from "../modules/settings";
+
 /** Returns a formatter for event dates like "31.12.2024". */
-export function useEventDateFormatter() {
+export function useEventDateFormatter(): Intl.DateTimeFormat {
   const { t } = useTranslation();
   const locale = t("dateFormat.locale");
+  const timeZone = useTimezone();
   return useMemo(
     () =>
       new Intl.DateTimeFormat(locale, {
@@ -13,16 +16,17 @@ export function useEventDateFormatter() {
         month: "numeric",
         year: "numeric",
         hour12: false,
-        timeZone: TIMEZONE,
+        timeZone,
       }),
-    [locale],
+    [locale, timeZone],
   );
 }
 
 /** Returns a formatter for event datetimes like "su 31.12.2024 23:59". */
-export function useEventDateTimeFormatter() {
+export function useEventDateTimeFormatter(): Intl.DateTimeFormat {
   const { t } = useTranslation();
   const locale = t("dateFormat.locale");
+  const timeZone = useTimezone();
   return useMemo(
     () =>
       new Intl.DateTimeFormat(locale, {
@@ -33,16 +37,17 @@ export function useEventDateTimeFormatter() {
         hour: "numeric",
         minute: "numeric",
         hour12: false,
-        timeZone: TIMEZONE,
+        timeZone,
       }),
-    [locale],
+    [locale, timeZone],
   );
 }
 
 /** Returns a formatter for seconds-accurate datetimes like "31.12.2024 23:59:59". */
-export function useActionDateTimeFormatter() {
+export function useActionDateTimeFormatter(): Intl.DateTimeFormat {
   const { t } = useTranslation();
   const locale = t("dateFormat.locale");
+  const timeZone = useTimezone();
   return useMemo(
     () =>
       new Intl.DateTimeFormat(locale, {
@@ -53,14 +58,14 @@ export function useActionDateTimeFormatter() {
         minute: "numeric",
         second: "numeric",
         hour12: false,
-        timeZone: TIMEZONE,
+        timeZone,
       }),
-    [locale],
+    [locale, timeZone],
   );
 }
 
 /** Returns a formatter for the milliseconds of a time. */
-export function useMillisecondsDateTimeFormatter() {
+export function useMillisecondsDateTimeFormatter(): Intl.DateTimeFormat {
   const { t } = useTranslation();
   const locale = t("dateFormat.locale");
   return useMemo(
@@ -72,10 +77,10 @@ export function useMillisecondsDateTimeFormatter() {
   );
 }
 
-export function useDurationFormatter() {
+export function useDurationFormatter(): (ms: number) => string {
   const { t } = useTranslation();
   return useCallback(
-    (ms: number) => {
+    (ms) => {
       const sec = ms / 1000;
       if (sec < 120) return t("duration.secs", { count: Math.floor(sec) });
       if (sec < 3600 + 60 - 1) return t("duration.mins", { count: Math.floor(sec / 60) });

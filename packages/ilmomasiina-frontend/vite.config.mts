@@ -2,13 +2,10 @@ import react from "@vitejs/plugin-react";
 import dotenvFlow from "dotenv-flow";
 import path from "path";
 import { defineConfig } from "vite";
-import checker from "vite-plugin-checker";
-import tsconfigPaths from "vite-tsconfig-paths";
-
-/* eslint-disable no-console */
+import { checker } from "vite-plugin-checker";
 
 // Load environment variables from .env files (from the root of repository)
-dotenvFlow.config({ path: path.resolve(__dirname, "../..") });
+dotenvFlow.config({ path: path.resolve(import.meta.dirname, "../..") });
 
 // Default to 127.0.0.1:3001 for the backend.
 // Use the dev-only variable DEV_BACKEND_PORT for this, keeping PORT always for the user-facing port.
@@ -22,7 +19,7 @@ if (PATH_PREFIX.endsWith("/")) {
   process.exit(1);
 }
 
-const TIMEZONE = process.env.APP_TIMEZONE || "Europe/Helsinki";
+const API_URL = process.env.API_URL || "";
 
 /** config.define takes literal JavaScript code to be search-and-replaced into the build.
  *
@@ -30,17 +27,6 @@ const TIMEZONE = process.env.APP_TIMEZONE || "Europe/Helsinki";
  */
 function quoteValues(values: Record<string, string | number | boolean | string[]>) {
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)]));
-}
-
-/** Parses and lightly validates the FRONTENDS environment variable and returns an array of frontend names. */
-function parseFrontendNames(frontends: string): string[] {
-  const parsed = JSON.parse(frontends);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("FRONTENDS must be a JSON object");
-  }
-  const names = Object.keys(parsed);
-  if (!names.includes("default")) names.unshift("default");
-  return names;
 }
 
 export default defineConfig(({ mode }) => ({
@@ -56,6 +42,10 @@ export default defineConfig(({ mode }) => ({
   },
 
   base: `${PATH_PREFIX}/`,
+
+  resolve: {
+    tsconfigPaths: true,
+  },
 
   build: {
     outDir: "build",
@@ -80,35 +70,38 @@ export default defineConfig(({ mode }) => ({
     SENTRY_DSN: process.env.SENTRY_DSN || "",
 
     PATH_PREFIX,
-    API_URL: process.env.API_URL || "",
-    BRANDING_HEADER_TITLE_TEXT: process.env.BRANDING_HEADER_TITLE_TEXT || "Ilmomasiina",
-    BRANDING_HEADER_TITLE_TEXT_SHORT:
-      process.env.BRANDING_HEADER_TITLE_TEXT_SHORT || process.env.BRANDING_HEADER_TITLE_TEXT || "Ilmomasiina",
-    BRANDING_FOOTER_GDPR_TEXT: process.env.BRANDING_FOOTER_GDPR_TEXT || "",
-    BRANDING_FOOTER_GDPR_LINK: process.env.BRANDING_FOOTER_GDPR_LINK || "",
-    BRANDING_FOOTER_HOME_TEXT: process.env.BRANDING_FOOTER_HOME_TEXT || "",
-    BRANDING_FOOTER_HOME_LINK: process.env.BRANDING_FOOTER_HOME_LINK || "",
-    BRANDING_LOGIN_PLACEHOLDER_EMAIL: process.env.BRANDING_LOGIN_PLACEHOLDER_EMAIL || "admin@tietokilta.fi",
-    TIMEZONE,
-    DEFAULT_LANGUAGE: process.env.DEFAULT_LANGUAGE || "fi",
-    CURRENCY: process.env.CURRENCY || "EUR",
-    FRONTEND_NAMES: process.env.FRONTENDS ? parseFrontendNames(process.env.FRONTENDS) : ["default"],
+    API_URL,
   }),
 
   plugins: [
     react(),
-    tsconfigPaths(),
+    {
+      // Points the icon links in index.html at the API. Must match `apiUrl` in src/paths.ts.
+      name: "ilmo-api-url",
+      transformIndexHtml: {
+        order: "pre",
+        handler: (html) => html.replaceAll("%ILMO_API_URL%", API_URL || `${PATH_PREFIX}/api`),
+      },
+    },
     checker({
       // We already do type checking & linting separately in CI
       enableBuild: false,
-      // buildMode is necessary with composite projects
+      // Use a reference-less tsconfig that checks depended packages from source without emitting.
+      // Build mode would emit to the same outputs as `pnpm typecheck`, clashing with it.
       typescript: {
-        buildMode: true,
+        tsconfigPath: "tsconfig.checker.json",
       },
-      // TypeScript in build mode automatically typechecks all depended packages, but
       // ESLint needs to be told where to find our code
       eslint: {
-        lintCommand: "eslint ../../packages",
+        lintCommand: "eslint packages",
+        // Override the working directory for ESLint to the root of the repository so config loads correctly.
+        // This only works in dev mode, but we don't run the checker plugin at build time anyway.
+        watchPath: path.resolve(import.meta.dirname, "../../packages"),
+        dev: {
+          overrideConfig: {
+            cwd: path.resolve(import.meta.dirname, "../.."),
+          },
+        },
       },
     }),
   ],

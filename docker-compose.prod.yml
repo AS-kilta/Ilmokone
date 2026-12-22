@@ -8,27 +8,21 @@ version: "3.2"
 
 services:
   database:
-    image: postgres:latest
+    image: postgres:18
     restart: always
     environment:
       - POSTGRES_PASSWORD=$DB_PASSWORD
       - POSTGRES_USER=$DB_USER
       - POSTGRES_DB=$DB_DATABASE
+    volumes:
+      - db-data:/var/lib/postgresql
 
   ilmomasiina:
     build:
       context: .
       dockerfile: "Dockerfile"
-      args:
-        #- PATH_PREFIX=
-        #- API_URL=
-        - BRANDING_HEADER_TITLE_TEXT=Kilta ry ilmomasiina
-        - BRANDING_HEADER_TITLE_TEXT_SHORT=Ilmomasiina
-        - BRANDING_FOOTER_GDPR_TEXT=Tietosuoja
-        - BRANDING_FOOTER_GDPR_LINK=http://example.com/privacy
-        - BRANDING_FOOTER_HOME_TEXT=Example.com
-        - BRANDING_FOOTER_HOME_LINK=http://example.com
-        - BRANDING_LOGIN_PLACEHOLDER_EMAIL=admin@example.com
+      # args:
+      #  - PATH_PREFIX=
     restart: always
     depends_on:
       - database
@@ -53,7 +47,10 @@ services:
 #    volumes:
 #      - "frontend:/usr/share/nginx/html"
 
-#volumes:
+volumes:
+  db-data:
+    # Contains the PostgreSQL database data.
+    # This volume is required for production use, otherwise the database will be lost on container restart.
 #  frontend:
 # Contains static files of the ilmomasiina-frontend.
 # To achieve better performance under high loads, these files

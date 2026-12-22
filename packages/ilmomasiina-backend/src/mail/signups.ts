@@ -7,7 +7,8 @@ import { Event } from "../models/event";
 import { Payment } from "../models/payment";
 import { Signup } from "../models/signup";
 import { generateToken } from "../routes/signups/editTokens";
-import EmailService, { ConfirmationMailParams, PaymentMailParams, QueueMailParams } from ".";
+import { getTimezone } from "../settings";
+import EmailService, { ConfirmationMailParams, getLanguage, PaymentMailParams, QueueMailParams } from ".";
 
 /**
  * In test mode, we want to "send" emails synchronously so that we can verify the mock emails.
@@ -15,25 +16,29 @@ import EmailService, { ConfirmationMailParams, PaymentMailParams, QueueMailParam
  * In production, we want to send emails asynchronously ("fire and forget") so that we don't
  * block transactions or fail operations due to email sending issues.
  */
-function sendSynchronouslyInTest<A extends any[]>(func: (...args: A) => Promise<void>): (...args: A) => Promise<void> {
+function sendSynchronouslyInTest<A extends unknown[]>(
+  func: (...args: A) => Promise<void>,
+): (...args: A) => Promise<void> {
   if (config.nodeEnv === "test" || config.nodeEnv === "bench") return func;
 
   return async (...args: A) => {
-    func(...args).catch((err) => {
+    void func(...args).catch((err: unknown) => {
       console.error("Error sending email:", err);
     });
   };
 }
 
+async function formatDate(date: Date | null, lng: string): Promise<string | null> {
+  if (!date) return null;
+  const dateFormat = i18n.t("dateFormat.general", { lng });
+  return moment(date)
+    .tz(await getTimezone())
+    .format(dateFormat);
+}
+
 /** Fetches information necessary for a "promoted from queue" email and sends it. */
 export const sendPromotedFromQueueMail = sendSynchronouslyInTest(async (signup: Signup) => {
   if (!signup.email) return; // Nowhere to send email to
-
-  const lang = signup.language ?? config.defaultLanguage;
-
-  if (signup.price === undefined || signup.manualPaymentStatus === undefined) {
-    await signup.reload();
-  }
 
   // eslint-disable-next-line no-param-reassign
   signup.payments = await signup.getPayments();
@@ -41,13 +46,13 @@ export const sendPromotedFromQueueMail = sendSynchronouslyInTest(async (signup: 
   if (!quota || !quota.event) return; // Quota or event soft deleted
   const { event } = quota;
 
-  const dateFormat = i18n.t("dateFormat.general", { lng: lang });
-  const date = event.date && moment(event.date).tz(config.timezone).format(dateFormat);
+  const lang = await getLanguage(signup.language);
+  const date = await formatDate(event.date, lang);
 
   const editToken = generateToken(signup.id);
   const signupLink = editSignupUrl({ id: signup.id, editToken, lang, frontend: event.preferredFrontend });
 
-  const locale = (lang && event.languages?.[lang]) || null;
+  const locale = (lang && event.languages[lang]) || null;
   const localizedEvent = {
     ...event.get({ plain: true }),
     title: locale?.title || event.title,
@@ -70,7 +75,7 @@ export const sendPromotedFromQueueMail = sendSynchronouslyInTest(async (signup: 
     }
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error);
-    await signup.update({ emailError: errorMsg }).catch((err) => {
+    await signup.update({ emailError: errorMsg }).catch((err: unknown) => {
       console.error("Failed to save emailError on signup:", err);
     });
   }
@@ -80,8 +85,6 @@ export const sendPromotedFromQueueMail = sendSynchronouslyInTest(async (signup: 
 export const sendSignupConfirmationMail = sendSynchronouslyInTest(
   async (signup: Signup, type: ConfirmationMailParams["type"], admin: boolean) => {
     if (!signup.email) return;
-
-    const lang = signup.language ?? config.defaultLanguage;
 
     // eslint-disable-next-line no-param-reassign
     signup.payments = await signup.getPayments();
@@ -93,7 +96,9 @@ export const sendSignupConfirmationMail = sendSynchronouslyInTest(
     const quotas = await event.getQuotas({ order: [["order", "ASC"]] });
     const quotaIndex = quotas.findIndex((q) => q.id === quota.id);
 
-    const locale = (lang && event.languages?.[lang]) || null;
+    const lang = await getLanguage(signup.language);
+
+    const locale = (lang && event.languages[lang]) || null;
     const localeQuestions = locale?.questions ?? questions;
     const localeQuotas = locale?.quotas ?? quotas;
 
@@ -108,8 +113,7 @@ export const sendSignupConfirmationMail = sendSynchronouslyInTest(
         answer: Array.isArray(answer!.answer) ? answer!.answer.join(", ") : answer!.answer,
       }));
 
-    const dateFormat = i18n.t("dateFormat.general", { lng: lang });
-    const date = event.date && moment(event.date).tz(config.timezone).format(dateFormat);
+    const date = await formatDate(event.date, lang);
 
     const editToken = generateToken(signup.id);
     const signupLink = editSignupUrl({ id: signup.id, editToken, lang, frontend: event.preferredFrontend });
@@ -124,7 +128,7 @@ export const sendSignupConfirmationMail = sendSynchronouslyInTest(
     const params: ConfirmationMailParams = {
       name: fullName,
       email: signup.email,
-      quota: (localeQuotas[quotaIndex]?.title) || quota.title,
+      quota: localeQuotas[quotaIndex]?.title || quota.title,
       answers: questionFields,
       queuePosition: signup.status === SignupStatus.IN_QUEUE ? signup.position : null,
       paymentStatus: signup.effectivePaymentStatus,
@@ -143,7 +147,7 @@ export const sendSignupConfirmationMail = sendSynchronouslyInTest(
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error);
-      await signup.update({ emailError: errorMsg }).catch((err) => {
+      await signup.update({ emailError: errorMsg }).catch((err: unknown) => {
         console.error("Failed to save emailError on signup:", err);
       });
     }
@@ -153,14 +157,13 @@ export const sendSignupConfirmationMail = sendSynchronouslyInTest(
 /** Fetches information necessary for a payment confirmation email and sends it. */
 export const sendPaymentConfirmationMail = sendSynchronouslyInTest(async (payment: Payment) => {
   const signup = await payment.getSignup();
-  if (!signup.email) return;
-
-  const lang = signup.language ?? config.defaultLanguage;
+  if (!signup || !signup.email) return;
 
   const quota = await signup.getQuota({ attributes: [], include: [Event] });
   if (!quota || !quota.event) return; // Quota or event soft deleted
   const { event } = quota;
 
+  const lang = await getLanguage(signup.language);
   const editToken = generateToken(signup.id);
   const signupLink = editSignupUrl({ id: signup.id, editToken, lang, frontend: event.preferredFrontend });
 
@@ -171,7 +174,7 @@ export const sendPaymentConfirmationMail = sendSynchronouslyInTest(async (paymen
     maximumFractionDigits: 2,
   });
 
-  const locale = (lang && event.languages?.[lang]) || null;
+  const locale = (lang && event.languages[lang]) || null;
   const localizedEvent = {
     ...event.get({ plain: true }),
     title: locale?.title || event.title,
@@ -197,7 +200,7 @@ export const sendPaymentConfirmationMail = sendSynchronouslyInTest(async (paymen
     }
   } catch (error) {
     const errorMsg = error instanceof Error ? error.message : String(error);
-    await signup.update({ emailError: errorMsg }).catch((err) => {
+    await signup.update({ emailError: errorMsg }).catch((err: unknown) => {
       console.error("Failed to save emailError on signup:", err);
     });
   }

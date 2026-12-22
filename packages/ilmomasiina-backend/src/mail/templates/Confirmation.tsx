@@ -14,7 +14,7 @@ export interface ConfirmationMailParams {
   type: "signup" | "edit";
   admin: boolean;
   date: string | null;
-  event: Event | { title: string; location?: string | null; verificationEmail?: string | null; [key: string]: any };
+  event: Event | { title: string; location?: string | null; verificationEmail?: string | null; [key: string]: unknown };
   paymentStatus?: SignupPaymentStatus | null;
   signupLink?: string;
   cancelLink?: string;

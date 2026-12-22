@@ -1,18 +1,18 @@
 import React from "react";
 
 import { FORM_ERROR } from "final-form";
-import { Alert, Button, Form as BsForm, FormControl } from "react-bootstrap";
+import { Button, Form as BsForm, FormControl } from "react-bootstrap";
 import { Form } from "react-final-form";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 
-import { errorDesc } from "@tietokilta/ilmomasiina-client";
-import branding from "../../branding";
 import FieldFormGroup from "../../components/FieldFormGroup";
-import type { TKey } from "../../i18n";
+import SubmitError from "../../components/SubmitError";
 import { loginToast } from "../../modules/auth";
+import { useLoginPlaceholderEmail } from "../../modules/settings";
 import useStore from "../../modules/store";
 import paths from "../../paths";
+import useBrandedDocumentTitle from "../../utils/useBrandedDocumentTitle";
 import useEvent from "../../utils/useEvent";
 
 import "./Login.scss";
@@ -32,12 +32,16 @@ const Login = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
 
+  const placeholderEmail = useLoginPlaceholderEmail();
+
+  useBrandedDocumentTitle(t("login.title"));
+
   const onSubmit = useEvent(async (data: FormData) => {
     const { email, password } = data;
     try {
       await login(email, password);
       loginToast("success", t("auth.loginSuccess"), 2000);
-      navigate(paths.adminEventsList);
+      void navigate(paths.adminEventsList);
       return undefined;
     } catch (err) {
       return { [FORM_ERROR]: err };
@@ -48,26 +52,32 @@ const Login = () => {
     <div className="login-container">
       <h1>{t("login.title")}</h1>
       <Form<FormData> initialValues={initialValues} onSubmit={onSubmit}>
-        {({ handleSubmit, submitting, submitError }) => (
+        {({ handleSubmit, submitting }) => (
           <BsForm onSubmit={handleSubmit} className="ilmo--form">
-            {submitError && <Alert variant="danger">{t(errorDesc<TKey>(submitError, "login.errors"))}</Alert>}
+            <SubmitError tKeyPrefix="login.errors" />
             <FieldFormGroup name="email" required label={t("login.email")}>
               {({ input, meta: { touched, error } }) => (
                 <FormControl
                   {...input}
                   type="email"
                   required
-                  placeholder={branding.loginPlaceholderEmail}
-                  isInvalid={touched && error}
+                  placeholder={placeholderEmail}
+                  isInvalid={touched && !!error}
                 />
               )}
             </FieldFormGroup>
             <FieldFormGroup name="password" required label={t("login.password")}>
               {({ input, meta: { touched, error } }) => (
-                <FormControl {...input} type="password" required placeholder="••••••••" isInvalid={touched && error} />
+                <FormControl
+                  {...input}
+                  type="password"
+                  required
+                  placeholder="••••••••"
+                  isInvalid={touched && !!error}
+                />
               )}
             </FieldFormGroup>
-            <Button type="submit" variant="secondary" disabled={submitting}>
+            <Button type="submit" variant="primary" disabled={submitting}>
               {t("login.submit")}
             </Button>
           </BsForm>

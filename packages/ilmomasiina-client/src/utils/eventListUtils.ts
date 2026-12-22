@@ -38,17 +38,8 @@ export type TableRow = EventRow | QuotaRow;
 
 /** Converts an event to rows to be shown in the event list. */
 export function eventToRows(event: UserEventListItem, { compact }: EventTableOptions = {}) {
-  const {
-    id,
-    slug,
-    title,
-    date,
-    registrationStartDate,
-    registrationEndDate,
-    quotas,
-    openQuotaSize,
-    hideQuotaSizes,
-  } = event;
+  const { id, slug, title, date, registrationStartDate, registrationEndDate, quotas, openQuotaSize, hideQuotaSizes } =
+    event;
   const state = signupState(registrationStartDate, registrationEndDate);
 
   let quotaSize: number | null | undefined;
@@ -72,7 +63,7 @@ export function eventToRows(event: UserEventListItem, { compact }: EventTableOpt
       date: date ? new Date(date) : null,
       signupCount: quotas.length < 2 ? sumBy(quotas, "signupCount") : undefined,
       quotaSize,
-      totalSignupCount: sumBy(quotas, "signupCount") ?? 0,
+      totalSignupCount: sumBy(quotas, "signupCount"),
       totalQuotaSize,
     },
   ];

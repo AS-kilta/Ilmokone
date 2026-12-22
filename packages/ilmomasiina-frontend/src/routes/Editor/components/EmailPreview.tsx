@@ -34,54 +34,40 @@ const EmailPreview = () => {
   const prevWrapperTopRef = useRef<number | null>(null);
 
   const derived = useMemo(() => {
-    const isDefault = selectedLanguage === values?.defaultLanguage;
-    const locale = isDefault ? null : values?.languages?.[selectedLanguage];
+    const isDefault = selectedLanguage === values.defaultLanguage;
+    const locale = isDefault ? null : values.languages[selectedLanguage];
 
-    const quotaTitle = locale?.quotas?.[0]?.title || values?.quotas?.[0]?.title || "Kiintiö / Quota";
-    const answers = (values?.questions || []).map((q, idx) => ({
-      label: locale?.questions?.[idx]?.question || q.question,
+    const quotaTitle = locale?.quotas[0]?.title || values.quotas[0]?.title || "Kiintiö / Quota";
+    const answers = values.questions.map((q, idx) => ({
+      label: locale?.questions[idx]?.question || q.question,
       answer: "Todella hauska ja samaistuttava vastaus / A really funny and relatable answer",
     }));
-    const dateStr = values?.date ? values.date.toLocaleString(selectedLanguage || i18n.language || "fi-FI") : null;
+    const dateStr =
+      values.date instanceof Date ? values.date.toLocaleString(selectedLanguage || i18n.language || "fi-FI") : null;
 
     const eventData = {
-      title: (isDefault ? values?.title : locale?.title) || values?.title || "",
-      location: (isDefault ? values?.location : locale?.location) ?? values?.location ?? null,
+      title: (isDefault ? values.title : locale?.title) || values.title || "",
+      location: (isDefault ? values.location : locale?.location) ?? values.location ?? null,
       verificationEmail:
-        (isDefault ? values?.verificationEmail : locale?.verificationEmail) ?? values?.verificationEmail ?? null,
+        (isDefault ? values.verificationEmail : locale?.verificationEmail) ?? values.verificationEmail ?? null,
     };
 
     return { eventId, eventData, quotaTitle, answers, dateStr };
-  }, [
-    eventId,
-    selectedLanguage,
-    values?.defaultLanguage,
-    values?.languages,
-    values?.title,
-    values?.location,
-    values?.verificationEmail,
-    values?.quotas,
-    values?.questions,
-    values?.date,
-    i18n.language,
-  ]);
+  }, [eventId, selectedLanguage, values, i18n.language]);
 
   const updateHeight = () => {
     const iframe = previewRef.current;
     const doc = iframe?.contentWindow?.document;
     if (!doc) return;
 
-    if (doc.documentElement) {
-      doc.documentElement.style.overflow = "hidden";
-      doc.documentElement.style.margin = "0";
-      doc.documentElement.style.padding = "0";
-    }
-    if (doc.body) {
-      doc.body.style.overflow = "hidden";
-      doc.body.style.margin = "0";
-      doc.body.style.padding = "0";
-      doc.body.style.height = "auto";
-    }
+    doc.documentElement.style.overflow = "hidden";
+    doc.documentElement.style.margin = "0";
+    doc.documentElement.style.padding = "0";
+
+    doc.body.style.overflow = "hidden";
+    doc.body.style.margin = "0";
+    doc.body.style.padding = "0";
+    doc.body.style.height = "auto";
 
     // Measure the actual bottom extent of all visible content elements
     const elements = Array.from(doc.querySelectorAll<HTMLElement>(".header, .main, .footer, .content, .container"));
@@ -93,8 +79,8 @@ const EmailPreview = () => {
       }
     }
 
-    const table = doc.querySelector(".body-wrap") as HTMLElement | null;
-    const finalHeight = maxBottom > 0 ? Math.ceil(maxBottom) : table?.offsetHeight || doc.body?.scrollHeight || 0;
+    const table = doc.querySelector<HTMLElement>(".body-wrap");
+    const finalHeight = maxBottom > 0 ? Math.ceil(maxBottom) : table?.offsetHeight || doc.body.scrollHeight || 0;
 
     if (finalHeight > 0) {
       setPreviewHeight(`${finalHeight}px`);
@@ -115,7 +101,7 @@ const EmailPreview = () => {
       }
     });
 
-    if (typeof ResizeObserver !== "undefined" && doc.body) {
+    if (typeof ResizeObserver !== "undefined") {
       const observer = new ResizeObserver(() => {
         updateHeight();
       });
@@ -177,8 +163,8 @@ const EmailPreview = () => {
             signal: controller.signal,
           });
           if (!cancelled) setHtml(resp.html);
-        } catch (e: any) {
-          if (e?.name === "AbortError") return; // ignore aborts
+        } catch (e: unknown) {
+          if (e instanceof Error && e.name === "AbortError") return; // ignore aborts
           if (!cancelled) setError("Failed to load preview");
         } finally {
           if (!cancelled) setLoading(false);

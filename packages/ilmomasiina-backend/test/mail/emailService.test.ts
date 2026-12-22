@@ -86,7 +86,7 @@ describe("EmailService", () => {
   });
 
   test("EmailService.send invokes mailTransporter.sendMail", async () => {
-    const sendMailSpy = vi.spyOn(mailTransporter, "sendMail").mockResolvedValueOnce({} as any);
+    const sendMailSpy = vi.spyOn(mailTransporter, "sendMail").mockResolvedValueOnce({});
 
     // Call the actual unmocked implementation
     await global.emailSend.getMockImplementation()?.("test@example.com", "Subject", "<p>Hello</p>");

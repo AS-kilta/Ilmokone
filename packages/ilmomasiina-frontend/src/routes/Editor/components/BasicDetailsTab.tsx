@@ -3,20 +3,19 @@ import React, { useEffect, useRef } from "react";
 import { Form } from "react-bootstrap";
 import { useForm } from "react-final-form";
 import { useTranslation } from "react-i18next";
-import Combobox from "react-widgets/Combobox";
 
 import { PaymentMode } from "@tietokilta/ilmomasiina-models";
+import Combobox from "../../../components/Combobox";
 import FieldRow from "../../../components/FieldRow";
-import { EditorEventType } from "../../../modules/editor/types";
+import SelectBox from "../../../components/SelectBox";
+import { EditorDate, EditorEventType } from "../../../modules/editor/types";
+import { useFrontendNames } from "../../../modules/settings";
 import useStore from "../../../modules/store";
-import CustomDatePicker from "./DatePicker";
-import DateTimePicker from "./DateTimePicker";
-import useEditorErrors from "./errors";
-import { useFieldTouched, useFieldValue } from "./hooks";
+import { useFieldTouched, useFieldValue } from "../../../utils/fieldHooks";
+import DateTimePicker, { dateTimePickerConfig } from "./DateTimePicker";
 import LanguageSelect from "./LanguageSelect";
 import LanguageVersions from "./LanguageVersions";
 import LocalizedFieldRow from "./LocalizedFieldRow";
-import SelectBox from "./SelectBox";
 import SlugField from "./SlugField";
 import Textarea from "./Textarea";
 
@@ -30,7 +29,7 @@ const GenerateSlug = () => {
   const touched = useFieldTouched("slug");
 
   useEffect(() => {
-    if (isNew && !touched && title !== undefined) {
+    if (isNew && !touched) {
       const generatedSlug = title
         .normalize("NFD") // converts e.g. ä to a + umlaut
         .replace(/[^A-Za-z0-9]+/g, "")
@@ -56,7 +55,7 @@ const SlugAvailability = () => {
     window.clearTimeout(checkDelay.current);
     checkDelay.current = window.setTimeout(() => {
       if (slug) {
-        checkSlugAvailability(slug);
+        void checkSlugAvailability(slug);
       }
     }, SLUG_CHECK_DELAY);
   }, [slug, checkSlugAvailability, checkingSlugAvailability]);
@@ -81,16 +80,17 @@ const SlugAvailability = () => {
 const BasicDetailsTab = () => {
   const { allCategories, loadCategories } = useStore((state) => state.editor);
   const { t } = useTranslation();
-  const formatError = useEditorErrors();
+  const frontendNames = useFrontendNames();
 
   const eventType = useFieldValue<EditorEventType>("eventType");
-  const date = useFieldValue<Date | null>("date");
-  const endDate = useFieldValue<Date | null>("endDate");
-  const registrationStartDate = useFieldValue<Date | null>("registrationStartDate");
-  const registrationEndDate = useFieldValue<Date | null>("registrationEndDate");
+  const date = useFieldValue<EditorDate>("date");
+  const endDate = useFieldValue<EditorDate>("endDate");
+  const wholeDayEvent = useFieldValue<boolean>("wholeDayEvent");
+  const registrationStartDate = useFieldValue<EditorDate>("registrationStartDate");
+  const registrationEndDate = useFieldValue<EditorDate>("registrationEndDate");
 
   useEffect(() => {
-    loadCategories();
+    void loadCategories();
   }, [loadCategories]);
 
   return (
@@ -99,14 +99,7 @@ const BasicDetailsTab = () => {
       <FieldRow name="languages" label={t("editor.basic.languages")} help={t("editor.basic.languages.info")} checkAlign>
         <LanguageVersions />
       </FieldRow>
-      <LocalizedFieldRow
-        name="title"
-        defaultAsPlaceholder
-        label={t("editor.basic.name")}
-        required
-        maxLength={255}
-        formatError={formatError}
-      />
+      <LocalizedFieldRow name="title" defaultAsPlaceholder label={t("editor.basic.name")} required maxLength={255} />
       <GenerateSlug />
       <FieldRow
         name="slug"
@@ -115,7 +108,6 @@ const BasicDetailsTab = () => {
         maxLength={255}
         extraFeedback={<SlugAvailability />}
         as={SlugField}
-        formatError={formatError}
       />
       <FieldRow
         name="listed"
@@ -125,7 +117,6 @@ const BasicDetailsTab = () => {
         checkAlign
         checkLabel={t("editor.basic.listed.check")}
         help={t("editor.basic.listed.info")}
-        formatError={formatError}
       />
       <FieldRow
         name="eventType"
@@ -136,54 +127,61 @@ const BasicDetailsTab = () => {
           [EditorEventType.EVENT_WITH_SIGNUP, t("editor.basic.type.eventWithSignup")],
           [EditorEventType.ONLY_SIGNUP, t("editor.basic.type.onlySignup")],
         ]}
-        formatError={formatError}
       />
       {eventType !== EditorEventType.ONLY_SIGNUP && (
         <FieldRow
+          name="wholeDayEvent"
+          label={t("editor.basic.wholeDay")}
+          as={Form.Check}
+          type="checkbox"
+          checkAlign
+          checkLabel={t("editor.basic.wholeDay.check")}
+        />
+      )}
+      {eventType !== EditorEventType.ONLY_SIGNUP && (
+        <FieldRow
           name="date"
-          id="date"
           label={t("editor.basic.startDate")}
           as={DateTimePicker}
-          selectsStart
-          endDate={endDate}
+          config={dateTimePickerConfig}
+          rangeEnd={endDate}
+          dateOnly={wholeDayEvent}
           required
-          formatError={formatError}
         />
       )}
       {eventType !== EditorEventType.ONLY_SIGNUP && (
         <FieldRow
           name="endDate"
-          id="endDate"
           label={t("editor.basic.endDate")}
-          as={DateTimePicker}
-          selectsEnd
-          startDate={date}
           help={t("editor.basic.endDate.info")}
-          formatError={formatError}
+          as={DateTimePicker}
+          config={dateTimePickerConfig}
+          rangeStart={date}
+          dateHint={date}
+          dateOnly={wholeDayEvent}
+          required={wholeDayEvent}
         />
       )}
       {eventType !== EditorEventType.ONLY_EVENT && (
         <FieldRow
           name="registrationStartDate"
-          id="registrationStartDate"
           as={DateTimePicker}
-          selectsStart
-          endDate={registrationEndDate}
+          config={dateTimePickerConfig}
+          rangeEnd={registrationEndDate}
+          dateHint={date}
           label={t("editor.basic.registrationStartDate")}
           required
-          formatError={formatError}
         />
       )}
       {eventType !== EditorEventType.ONLY_EVENT && (
         <FieldRow
           name="registrationEndDate"
-          id="registrationEndDate"
           as={DateTimePicker}
-          selectsEnd
-          startDate={registrationStartDate}
+          config={dateTimePickerConfig}
+          rangeStart={registrationStartDate}
+          dateHint={registrationStartDate ?? date}
           label={t("editor.basic.registrationEndDate")}
           required
-          formatError={formatError}
         />
       )}
       {eventType !== EditorEventType.ONLY_EVENT && (
@@ -195,7 +193,6 @@ const BasicDetailsTab = () => {
           checkAlign
           checkLabel={t("editor.basic.signupsPublic.check")}
           help={t("editor.basic.signupsPublic.info")}
-          formatError={formatError}
         />
       )}
       {eventType !== EditorEventType.ONLY_EVENT && (
@@ -208,83 +205,53 @@ const BasicDetailsTab = () => {
             [PaymentMode.MANUAL, t("editor.basic.payments.manual")],
             [PaymentMode.ONLINE, t("editor.basic.payments.online")],
           ]}
-          formatError={formatError}
         />
       )}
-      {FRONTEND_NAMES.length > 1 && (
+      {frontendNames.length > 1 && (
         <FieldRow
           name="preferredFrontend"
           label={t("editor.basic.preferredFrontend")}
           help={t("editor.basic.preferredFrontend.info")}
           as={SelectBox}
-          options={FRONTEND_NAMES.map((name) => [name, name] as [string, string])}
-          formatError={formatError}
+          options={frontendNames.map((name) => [name, name] as [string, string])}
         />
       )}
       <FieldRow
         name="category"
+        id="category"
+        // react-widgets adds this suffix to the id of the actual input.
+        controlId="category_input"
         label={t("editor.basic.category")}
         as={Combobox}
         data={allCategories || []}
         busy={allCategories === null}
         inputProps={{ maxLength: 255 }}
-        formatError={formatError}
       />
-      <LocalizedFieldRow
-        name="webpageUrl"
-        defaultAsPlaceholder
-        label={t("editor.basic.homePage")}
-        maxLength={255}
-        formatError={formatError}
-      />
-      <LocalizedFieldRow
-        name="facebookUrl"
-        defaultAsPlaceholder
-        label={t("editor.basic.facebook")}
-        maxLength={255}
-        formatError={formatError}
-      />
-      <LocalizedFieldRow
-        name="location"
-        defaultAsPlaceholder
-        label={t("editor.basic.location")}
-        maxLength={255}
-        formatError={formatError}
-      />
-      <FieldRow
-        name="price"
-        label={t("editor.basic.price")}
-        maxLength={255}
-        help={t("editor.basic.price.info")}
-        formatError={formatError}
-      />
+      <LocalizedFieldRow name="webpageUrl" defaultAsPlaceholder label={t("editor.basic.homePage")} maxLength={255} />
+      <LocalizedFieldRow name="facebookUrl" defaultAsPlaceholder label={t("editor.basic.facebook")} maxLength={255} />
+      <LocalizedFieldRow name="location" defaultAsPlaceholder label={t("editor.basic.location")} maxLength={255} />
+      <FieldRow name="price" label={t("editor.basic.price")} maxLength={255} help={t("editor.basic.price.info")} />
       <FieldRow
         name="bankId"
         label={t("editor.basic.payment.bankId")}
         minLength={18}
         maxLength={24}
-        formatError={formatError}
         help={t("editor.basic.payment.bankId.info")}
       />
       <FieldRow
         name="dueDate"
         label={t("editor.basic.payment.dueDate")}
-        as={CustomDatePicker}
+        as={DateTimePicker}
+        config={dateTimePickerConfig}
+        dateOnly
         help={t("editor.basic.payment.dueDate.info")}
-        formatError={formatError}
       />
-      <FieldRow
-        name="recipient"
-        label={t("editor.basic.payment.recipient")}
-        maxLength={255}
-        formatError={formatError}
-      />
+      <FieldRow name="recipient" label={t("editor.basic.payment.recipient")} maxLength={255} />
       <LocalizedFieldRow
         name="message"
         defaultAsPlaceholder
         label={t("editor.basic.payment.message")}
         maxLength={255}
-        formatError={formatError}
         help={t("editor.basic.payment.message.info")}
       />
       <FieldRow
@@ -295,7 +262,6 @@ const BasicDetailsTab = () => {
         checkAlign
         checkLabel={t("editor.basic.payment.useBarcode.check")}
         help={t("editor.basic.payment.useBarcode.info")}
-        formatError={formatError}
       />
 
       <LocalizedFieldRow
@@ -305,7 +271,6 @@ const BasicDetailsTab = () => {
         help={t("editor.basic.description.info")}
         as={Textarea}
         rows={8}
-        formatError={formatError}
       />
 
       <div className="ilmo--event-description">
@@ -418,7 +383,6 @@ const BasicDetailsTab = () => {
             </tr>
             <tr>
               <td>---</td>
-              {/* eslint-disable-next-line jsx-a11y/control-has-associated-label */}
               <td>
                 <hr />
                 <em>{t("editor.basic.markdownGuide.divider")}</em>

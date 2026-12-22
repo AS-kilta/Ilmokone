@@ -1,4 +1,4 @@
-const CCTextEn: string = `We want all guild activities to be safe for everyone. If you see or experience harassment
+const CCTextEn = `We want all guild activities to be safe for everyone. If you see or experience harassment
 in the guild community,
 please contact a Confidential Counselor or a member of the board.
 

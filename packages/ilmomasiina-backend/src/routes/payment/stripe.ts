@@ -10,6 +10,7 @@ import { sendPaymentConfirmationMail } from "../../mail/signups";
 import { getSequelize } from "../../models";
 import { Payment } from "../../models/payment";
 import { Signup } from "../../models/signup";
+import { getDefaultLanguage } from "../../settings";
 import { generateToken } from "../signups/editTokens";
 import { OnlinePaymentsDisabled, PaymentInProgress, PaymentRateLimited, SignupAlreadyPaid } from "./errors";
 
@@ -38,7 +39,7 @@ export async function createCheckoutSession(
   const stripe = getStripe();
 
   // TODO: This should come from the Payment to allow idempotent retries.
-  const language = signup.language ?? config.defaultLanguage;
+  const language = signup.language ?? (await getDefaultLanguage());
   const editToken = generateToken(signup.id);
   const returnUrl = completePaymentUrl({ id: signup.id, editToken, lang: language, frontend });
 
@@ -103,11 +104,11 @@ export async function checkoutSessionStatusUpdated(
           },
         );
         if (!changed) return null;
-        await auditLogger(AuditEvent.COMPLETE_PAYMENT, {
-          signupId: updatedPayments[0].signupId,
-          extra: { webhook },
+        await auditLogger(
+          AuditEvent.COMPLETE_PAYMENT,
+          { signupId: updatedPayments[0].signupId, extra: { webhook } },
           transaction,
-        });
+        );
         return updatedPayments[0];
       });
       if (payment) {
@@ -130,11 +131,11 @@ export async function checkoutSessionStatusUpdated(
           },
         );
         if (!changed) return;
-        await auditLogger(AuditEvent.EXPIRE_PAYMENT, {
-          signupId: updatedPayments[0].signupId,
-          extra: { webhook },
+        await auditLogger(
+          AuditEvent.EXPIRE_PAYMENT,
+          { signupId: updatedPayments[0].signupId, extra: { webhook } },
           transaction,
-        });
+        );
         // TODO: an option to expire the signup would be here
       });
       break;

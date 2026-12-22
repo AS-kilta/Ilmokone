@@ -6,6 +6,14 @@ import { AuditLog } from "../models/auditlog";
 import type { Event } from "../models/event";
 import type { Signup } from "../models/signup";
 
+type AuditLogParams = {
+  event?: Pick<Event, "id" | "title">;
+  signup?: Signup;
+  /** Pass signupId directly when the full Signup model is not available. */
+  signupId?: SignupID;
+  extra?: object;
+};
+
 /**
  * Creates an {@link AuditLogger}
  *
@@ -13,25 +21,10 @@ import type { Signup } from "../models/signup";
  * @param user a function returning username (email), executed when events are logged
  */
 function eventLogger(ipAddress: string, user?: () => string | null) {
-  return async (
-    action: AuditEvent,
-    {
-      transaction,
-      event,
-      signup,
-      signupId,
-      extra,
-    }: {
-      event?: Pick<Event, "id" | "title">;
-      signup?: Signup;
-      /** Pass signupId directly when the full Signup model is not available. */
-      signupId?: SignupID;
-      transaction?: Transaction;
-      extra?: object;
-    },
-  ) => {
-    await AuditLog.create(
-      {
+  return async (action: AuditEvent, logs: AuditLogParams | AuditLogParams[], transaction: Transaction | undefined) => {
+    const logsArray = Array.isArray(logs) ? logs : [logs];
+    await AuditLog.bulkCreate(
+      logsArray.map(({ event, signup, signupId, extra }) => ({
         user: user ? user() : null,
         action,
         eventId: event?.id || signup?.quota?.event?.id || null,
@@ -40,7 +33,7 @@ function eventLogger(ipAddress: string, user?: () => string | null) {
         signupName: signup?.firstName != null ? `${signup.firstName} ${signup.lastName}` : null,
         extra: extra ? JSON.stringify(extra) : null,
         ipAddress,
-      },
+      })),
       { transaction },
     );
   };
@@ -57,6 +50,7 @@ export function addLogEventHook(fastify: FastifyInstance): void {
     throw new Error("Not initialized");
   });
   fastify.addHook("onRequest", async (req) => {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the cast only removes readonly
     (req.logEvent as AuditLogger) = eventLogger(req.ip, () => req.sessionData?.email || null);
   });
 }

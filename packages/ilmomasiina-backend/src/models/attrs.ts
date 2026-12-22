@@ -85,8 +85,8 @@ export const adminEventGetSignupAttrs: (keyof SignupAttributes)[] = [
 /** Attributes included in results for Answer instances. */
 export const eventGetAnswerAttrs: (keyof AnswerAttributes)[] = ["questionId", "answer"];
 
-/** Attributes included in GET /api/events for Event instances. */
-export const eventListEventAttrs: (keyof EventAttributes)[] = [
+/** Attributes included in both GET /api/events and GET /api/admin/events for Event instances. */
+const eventListBaseAttrs: (keyof EventAttributes)[] = [
   "id",
   "slug",
   "title",
@@ -96,28 +96,33 @@ export const eventListEventAttrs: (keyof EventAttributes)[] = [
   "registrationEndDate",
   "openQuotaSize",
   "hideQuotaSizes",
-  "description",
   "price",
   "recipient",
-  "message",
   "dueDate",
   "bankId",
   "paymentBarcode",
   "showBarcode",
-  "location",
-  "webpageUrl",
-  "facebookUrl",
   "category",
   "signupsPublic",
   "nameQuestion",
   "emailQuestion",
   "payments",
-  "languages",
   "defaultLanguage",
+];
+
+/** Attributes included in GET /api/events for Event instances. */
+export const eventListEventAttrs: (keyof EventAttributes)[] = [
+  ...eventListBaseAttrs,
+  "description",
+  "message",
+  "location",
+  "webpageUrl",
+  "facebookUrl",
+  "languages",
 ];
 
 /** Attributes included in GET /api/events for Quota instances. */
 export const eventListQuotaAttrs: (keyof QuotaAttributes)[] = ["id", "title", "size", "price"];
 
 /** Attributes included in GET /api/admin/events for Event instances. */
-export const adminEventListEventAttrs: (keyof EventAttributes)[] = [...eventListEventAttrs, "draft", "listed"];
+export const adminEventListEventAttrs: (keyof EventAttributes)[] = [...eventListBaseAttrs, "draft", "listed"];

@@ -1,10 +1,11 @@
 import React from "react";
 
 import { Trans, useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 
 import type { AuditLogItemSchema } from "@tietokilta/ilmomasiina-models";
 import { AuditEvent } from "@tietokilta/ilmomasiina-models";
+import type { TKey } from "../../i18n";
 import paths from "../../paths";
 import { useActionDateTimeFormatter } from "../../utils/dateFormat";
 
@@ -29,14 +30,15 @@ const ACTION_STRINGS = {
   [AuditEvent.START_PAYMENT]: "auditLog.description.startPayment",
   [AuditEvent.COMPLETE_PAYMENT]: "auditLog.description.completePayment",
   [AuditEvent.EXPIRE_PAYMENT]: "auditLog.description.expirePayment",
-} as const;
+  [AuditEvent.EDIT_SETTINGS]: "auditLog.description.editSettings",
+} as const satisfies Record<AuditEvent, TKey>;
 
 function useItemDescription(item: AuditLogItemSchema) {
   const { t } = useTranslation();
-  let extra: any = {};
+  let extra: Record<string, unknown> = {};
   try {
-    extra = JSON.parse(item.extra || "");
-  } catch (err) {
+    extra = JSON.parse(item.extra || "") as Record<string, unknown>;
+  } catch {
     /* ignore */
   }
   switch (item.action) {
@@ -49,7 +51,7 @@ function useItemDescription(item: AuditLogItemSchema) {
         <Trans t={t} i18nKey={ACTION_STRINGS[item.action]}>
           created event
           {item.eventId ? (
-            <Link to={paths.adminEditEvent(item.eventId as any)}>{{ event: item.eventName ?? "" }}</Link>
+            <Link to={paths.adminEditEvent(item.eventId)}>{{ event: item.eventName ?? "" }}</Link>
           ) : (
             { event: item.eventName ?? "" }
           )}
@@ -79,8 +81,12 @@ function useItemDescription(item: AuditLogItemSchema) {
     case AuditEvent.DELETE_USER:
     case AuditEvent.RESET_PASSWORD:
       return t(ACTION_STRINGS[item.action], { user: extra.email });
+    case AuditEvent.EDIT_SETTINGS:
+      return t(ACTION_STRINGS[item.action], {
+        changed: Array.isArray(extra.changed) ? extra.changed.join(", ") : "",
+      });
     default:
-      return ACTION_STRINGS[item.action]
+      return item.action in ACTION_STRINGS
         ? t(ACTION_STRINGS[item.action])
         : t("auditLog.description.unknown", { action: item.action });
   }

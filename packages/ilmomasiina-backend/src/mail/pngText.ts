@@ -57,8 +57,7 @@ function escapeHtml(str: string): string {
 
 function commandsToPathData(commands: opentype.PathCommand[], decimals = 2): string {
   let d = "";
-  for (let i = 0; i < commands.length; i += 1) {
-    const cmd = commands[i];
+  for (const cmd of commands) {
     if (cmd.type === "M") {
       d += `M${Number(cmd.x.toFixed(decimals))} ${Number(cmd.y.toFixed(decimals))}`;
     } else if (cmd.type === "L") {
@@ -77,7 +76,7 @@ function commandsToPathData(commands: opentype.PathCommand[], decimals = 2): str
       const x = Number(cmd.x.toFixed(decimals));
       const y = Number(cmd.y.toFixed(decimals));
       d += `Q${x1} ${y1} ${x} ${y}`;
-    } else if (cmd.type === "Z") {
+    } else {
       d += "Z";
     }
   }

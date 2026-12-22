@@ -107,7 +107,7 @@ async function createPayment(signupId: SignupID, event: Event, auditLogger: Audi
         // Intentionally don't filter on current status so we can get a trigger error instead of a silent ignore.
         { where: { id: payment.id }, transaction },
       );
-      await auditLogger(AuditEvent.START_PAYMENT, { signup, event, transaction });
+      await auditLogger(AuditEvent.START_PAYMENT, { signup, event }, transaction);
     });
   } catch (error) {
     if (error instanceof DatabaseError && (error.parent as PgDatabaseError).code === "P0001") {
@@ -132,7 +132,7 @@ async function handlePendingPayment(
 ): Promise<string> {
   const session = await refreshCheckoutSession(payment, auditLogger);
 
-  switch (session.status!) {
+  switch (session.status) {
     case "complete":
       throw new SignupAlreadyPaid("This signup has already been paid");
     case "expired":
@@ -144,7 +144,7 @@ async function handlePendingPayment(
     case null:
       throw new Error("Stripe session has null status");
     default:
-      throw new Error(`Unhandled Stripe session status: ${session.status! satisfies never}`);
+      throw new Error(`Unhandled Stripe session status: ${session.status satisfies never}`);
   }
 }
 

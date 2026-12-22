@@ -4,7 +4,7 @@ import { FORM_ERROR } from "final-form";
 import { Alert, Button, Form as BsForm, Table } from "react-bootstrap";
 import { Form, FormRenderProps, useFormState } from "react-final-form";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { toast } from "react-toastify";
 
 import {
@@ -17,6 +17,7 @@ import {
 } from "@tietokilta/ilmomasiina-client";
 import { ErrorCode, SignupPaymentStatus, SignupValidationError } from "@tietokilta/ilmomasiina-models";
 import LinkButton from "../../../components/LinkButton";
+import SubmitError from "../../../components/SubmitError";
 import type { TKey } from "../../../i18n";
 import paths from "../../../paths";
 import { useDurationFormatter } from "../../../utils/dateFormat";
@@ -36,7 +37,7 @@ type PaymentProps = {
 
 const Payment = ({ disabled, onPay }: PaymentProps) => {
   const { signup, paymentError, canPayOnline, isInQuota } = useEditSignupContext();
-  const formatPrice = useDecimalPriceFormatter(signup!.currency ?? CURRENCY);
+  const formatPrice = useDecimalPriceFormatter(signup!.currency);
   const { t } = useTranslation();
 
   let alert = null;
@@ -89,18 +90,6 @@ const Payment = ({ disabled, onPay }: PaymentProps) => {
   );
 };
 
-const SubmitError = () => {
-  const { isNew } = useEditSignupContext();
-  const { submitError } = useFormState({ subscription: { submitError: true } });
-  const { t } = useTranslation();
-
-  return submitError ? (
-    <p className="ilmo--form-error">
-      {t(errorDesc<TKey>(submitError, isNew ? "editSignup.signupError" : "editSignup.editError"))}
-    </p>
-  ) : null;
-};
-
 /** The remaining unconfirmed edit time is highlighted when it goes below this value. */
 const EXPIRY_WARNING_THRESHOLD = 5 * 60 * 1000;
 
@@ -110,10 +99,10 @@ const EditableUntil = () => {
   const duration = useDurationFormatter();
 
   // Rerender every second
-  const [, refresh] = useState({});
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (editingClosedOnLoad) return undefined;
-    const timer = window.setInterval(() => refresh({}), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [editingClosedOnLoad]);
 
@@ -126,7 +115,6 @@ const EditableUntil = () => {
     return null;
   }
 
-  const now = Date.now();
   if (signup!.confirmed) {
     return <p>{t("editSignup.editable.confirmed", { duration: duration(Math.max(editableUntil! - now)) })}</p>;
   }
@@ -135,7 +123,7 @@ const EditableUntil = () => {
   const timeLeft = Math.max(0, confirmableUntil! - now);
   const highlight = timeLeft < EXPIRY_WARNING_THRESHOLD;
   return (
-    <p className={highlight ? "ilmo--form-error" : ""}>
+    <p className={highlight ? "text-danger" : ""}>
       {t("editSignup.editable.unconfirmed", { duration: duration(timeLeft) })}
     </p>
   );
@@ -191,21 +179,17 @@ const EditFormBody = ({ handleSubmit, processing, onDelete, onPay }: BodyProps) 
       <NarrowContainer>
         {showPayment && <Payment onPay={onPay} disabled={submitting || processing} />}
         <h2>
-          {
-            // eslint-disable-next-line no-nested-ternary
-            preview
-              ? t("editSignup.title.preview")
-              : // eslint-disable-next-line no-nested-ternary
-                !canEdit
-                ? t("editSignup.title.view")
-                : isNew
-                  ? t("editSignup.title.signup")
-                  : t("editSignup.title.edit")
-          }
+          {preview
+            ? t("editSignup.title.preview")
+            : !canEdit
+              ? t("editSignup.title.view")
+              : isNew
+                ? t("editSignup.title.signup")
+                : t("editSignup.title.edit")}
         </h2>
         <SignupStatusAndPosition />
         <EditableUntil />
-        <SubmitError />
+        <SubmitError tKeyPrefix={isNew ? "editSignup.signupError" : "editSignup.editError"} />
         <BsForm onSubmit={onSubmit} className="ilmo--form">
           <CommonFields />
           <QuestionFields name="answers" />
@@ -241,7 +225,6 @@ const EditForm = () => {
     try {
       const updated = await updateSignup({ ...update, language });
       toast.update(progressToast, {
-        // eslint-disable-next-line no-nested-ternary
         render: isNew
           ? updated.paymentStatus != null
             ? t("editSignup.status.signupSuccess.needPayment")
@@ -255,7 +238,7 @@ const EditForm = () => {
       });
       // If this was a new signup and no payment is needed, go to event details.
       if (isNew && updated.paymentStatus == null) {
-        navigate(paths.eventDetails(event!.slug));
+        void navigate(paths.eventDetails(event!.slug));
       }
       return undefined;
     } catch (error) {
@@ -288,7 +271,7 @@ const EditForm = () => {
         closeOnClick: true,
         isLoading: false,
       });
-      navigate(paths.eventDetails(event!.slug));
+      void navigate(paths.eventDetails(event!.slug));
     } catch (error) {
       toast.update(progressToast, {
         render: t(errorDesc<TKey>(error as ApiError, "editSignup.deleteError")),

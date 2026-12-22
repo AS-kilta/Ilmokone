@@ -78,7 +78,7 @@ export default async function preview(request: FastifyRequest<{ Body: PreviewCon
     dbEvent = (await Event.findByPk(params.event)) || (await Event.findOne({ where: { slug: params.event } }));
   }
 
-  const locale = (language && dbEvent?.languages?.[language]) || null;
+  const locale = (language && dbEvent?.languages[language]) || null;
 
   const title = params.eventData?.title || locale?.title || dbEvent?.title || "Tapahtuma";
   const location = params.eventData?.location ?? locale?.location ?? dbEvent?.location ?? null;
@@ -96,6 +96,6 @@ export default async function preview(request: FastifyRequest<{ Body: PreviewCon
     (await EmailService.createConfirmationEmailPreview(language, {
       ...params,
       event,
-    } as unknown as ConfirmationMailParams)) ?? "<p>Email service failed to render a preview.</p>";
+    })) ?? "<p>Email service failed to render a preview.</p>";
   return reply.send({ html });
 }

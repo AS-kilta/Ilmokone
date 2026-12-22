@@ -32,26 +32,8 @@ export default function PngText({
       content: buffer,
       contentType: "image/png",
     });
-    return (
-      <img
-        src={`cid:${cid}`}
-        alt={text}
-        width={width}
-        height={height}
-        className={className}
-        style={imgStyle}
-      />
-    );
+    return <img src={`cid:${cid}`} alt={text} width={width} height={height} className={className} style={imgStyle} />;
   }
 
-  return (
-    <img
-      src={dataUri}
-      alt={text}
-      width={width}
-      height={height}
-      className={className}
-      style={imgStyle}
-    />
-  );
+  return <img src={dataUri} alt={text} width={width} height={height} className={className} style={imgStyle} />;
 }

@@ -1,15 +1,18 @@
 import Mailgun from "mailgun.js";
 import nodemailer, { Transport } from "nodemailer";
-import SMTPPool from "nodemailer/lib/smtp-pool";
+import type SMTPPool from "nodemailer/lib/smtp-pool";
 
 import config from "../config";
 
-export interface EmailAttachment {
+/** Attachment format valid for both nodemailer and mailgun.js. */
+export type AbstractMailAttachment = {
   filename: string;
-  content: Buffer;
+  content: string | Buffer;
   cid?: string;
   contentType?: string;
-}
+};
+
+export type EmailAttachment = AbstractMailAttachment;
 
 /** Common input values valid for both nodemailer and mailgun.js. */
 export type AbstractMailOptions = {
@@ -17,7 +20,7 @@ export type AbstractMailOptions = {
   from: string;
   subject: string;
   html: string;
-  attachments?: EmailAttachment[];
+  attachments?: AbstractMailAttachment[];
 };
 
 /** Base type for the minimal interface we use in nodemailer. */
@@ -32,12 +35,9 @@ const mailTransporter: AbstractTransporter = (() => {
     return nodemailer.createTransport({
       name: "console fallback",
       version: "0",
-      send(mail, callback) {
-        const { message } = mail;
-        const envelope = message.getEnvelope();
-        const messageId = message.messageId();
+      send(_mail, callback) {
         // Completely ignore emails in test environment - mocking is done at EmailService.send before calling this
-        setImmediate(() => callback(null, { envelope, messageId } as any));
+        setImmediate(() => callback(null, null));
       },
     });
   }
@@ -56,30 +56,26 @@ const mailTransporter: AbstractTransporter = (() => {
       url: config.mailgunHost ? `https://${config.mailgunHost}` : undefined,
     });
     return {
-      sendMail: (msg) => {
-        const mailgunMsg: any = {
-          to: msg.to,
-          from: msg.from,
-          subject: msg.subject,
-          html: msg.html,
-        };
-        if (msg.attachments && msg.attachments.length > 0) {
-          mailgunMsg.inline = msg.attachments
-            .filter((att) => att.cid)
-            .map((att) => ({
-              data: att.content,
-              filename: att.filename,
-              contentType: att.contentType,
-            }));
-          mailgunMsg.attachment = msg.attachments
-            .filter((att) => !att.cid)
-            .map((att) => ({
-              data: att.content,
-              filename: att.filename,
-              contentType: att.contentType,
-            }));
-        }
-        return client.messages.create(config.mailgunDomain!, mailgunMsg);
+      sendMail: ({ attachments, ...msg }) => {
+        const inlineAttachments = attachments
+          ?.filter((att) => att.cid)
+          .map(({ content, filename, contentType }) => ({
+            data: content,
+            filename,
+            contentType,
+          }));
+        const regularAttachments = attachments
+          ?.filter((att) => !att.cid)
+          .map(({ content, filename, contentType }) => ({
+            data: content,
+            filename,
+            contentType,
+          }));
+        return client.messages.create(config.mailgunDomain!, {
+          ...msg,
+          ...(inlineAttachments && inlineAttachments.length > 0 ? { inline: inlineAttachments } : {}),
+          ...(regularAttachments && regularAttachments.length > 0 ? { attachment: regularAttachments } : {}),
+        });
       },
       transporter: { name: "Mailgun" },
     };
@@ -154,16 +150,14 @@ const mailTransporter: AbstractTransporter = (() => {
     version: "0",
     send(mail, callback) {
       const { message } = mail;
-      const envelope = message.getEnvelope();
-      const messageId = message.messageId();
-      const input = message.createReadStream();
+      const input = message!.createReadStream();
       let data = "";
-      input.on("data", (chunk) => {
+      input.on("data", (chunk: string) => {
         data += chunk;
       });
       input.on("end", () => {
         console.log(data);
-        callback(null, { envelope, messageId } as any);
+        setImmediate(() => callback(null, null));
       });
     },
   });

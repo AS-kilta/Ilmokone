@@ -6,7 +6,7 @@ import Layout from "../components/Layout";
 import { EditLink, EventDetails, PendingPaymentWarning } from "../components/shared";
 
 export interface QueueMailParams {
-  event: Event | { title: string; location?: string | null; [key: string]: any };
+  event: Event | { title: string; location?: string | null; [key: string]: unknown };
   date: string | null;
   paymentStatus?: SignupPaymentStatus | null;
   signupLink?: string;

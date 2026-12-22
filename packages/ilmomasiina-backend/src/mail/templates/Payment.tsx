@@ -11,7 +11,7 @@ export interface PaymentMailParams {
     amount: number;
     unitPriceFormatted: string;
   }[];
-  event: Event | { title: string; location?: string | null; verificationEmail?: string | null; [key: string]: any };
+  event: Event | { title: string; location?: string | null; verificationEmail?: string | null; [key: string]: unknown };
   signupLink: string;
 }
 
